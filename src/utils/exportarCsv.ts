@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { Platform, Share } from "react-native";
 import { Avaliacao, NivelRisco, RiscoTriagem } from "../types";
 
 const PESO_RISCO: Record<NivelRisco, number> = {
@@ -116,45 +116,62 @@ export function gerarCsvAvaliacoes(avaliacoes: Avaliacao[]): string {
     .join("\n");
 }
 
-export function exportarCsvAvaliacoes(avaliacoes: Avaliacao[]): {
+export async function exportarCsvAvaliacoes(avaliacoes: Avaliacao[]): Promise<{
   sucesso: boolean;
   mensagem: string;
-} {
+}> {
   const csv = gerarCsvAvaliacoes(avaliacoes);
+  const csvComBom = `\uFEFF${csv}`;
+  const nomeArquivo = gerarNomeArquivo();
 
-  if (Platform.OS !== "web") {
+  if (Platform.OS === "web") {
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return {
+        sucesso: false,
+        mensagem: "Ambiente web indisponível para exportação.",
+      };
+    }
+
+    const blob = new Blob([csvComBom], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = nomeArquivo;
+    link.style.display = "none";
+
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    URL.revokeObjectURL(url);
+
     return {
-      sucesso: false,
-      mensagem: "Exportação CSV disponível inicialmente na versão web.",
+      sucesso: true,
+      mensagem: "CSV exportado com sucesso.",
     };
   }
 
-  if (typeof window === "undefined" || typeof document === "undefined") {
+  try {
+    const dataUrl = `data:text/csv;charset=utf-8,${encodeURIComponent(csvComBom)}`;
+
+    await Share.share({
+      title: nomeArquivo,
+      message: `${nomeArquivo}\n\n${csvComBom}`,
+      url: dataUrl,
+    });
+
+    return {
+      sucesso: true,
+      mensagem: "CSV preparado para compartilhamento no dispositivo.",
+    };
+  } catch {
     return {
       sucesso: false,
-      mensagem: "Ambiente web indisponível para exportação.",
+      mensagem: "Não foi possível compartilhar o CSV neste dispositivo.",
     };
   }
-
-  const blob = new Blob([`\uFEFF${csv}`], {
-    type: "text/csv;charset=utf-8;",
-  });
-
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-
-  link.href = url;
-  link.download = gerarNomeArquivo();
-  link.style.display = "none";
-
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-
-  URL.revokeObjectURL(url);
-
-  return {
-    sucesso: true,
-    mensagem: "CSV exportado com sucesso.",
-  };
 }

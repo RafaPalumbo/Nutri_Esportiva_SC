@@ -24,6 +24,8 @@ interface Props {
   atletaId: string;
 }
 
+type Tendencia = "subiu" | "caiu" | "estavel";
+
 const CORES_CLASSIFICACAO: Record<ClassificacaoPerda, string> = {
   leve: "#81C784",
   moderada: "#FFB74D",
@@ -88,9 +90,45 @@ function obterRiscoPrincipal(riscos?: RiscoTriagem[]): RiscoTriagem | null {
 
 function calcularMedia(valores: number[]): number {
   if (valores.length === 0) return 0;
-
   const soma = valores.reduce((total, valor) => total + valor, 0);
   return soma / valores.length;
+}
+
+function arredondar(valor: number, casas = 2): number {
+  return Number(valor.toFixed(casas));
+}
+
+function detectarTendencia(
+  atual: number,
+  anterior: number,
+  tolerancia: number,
+): Tendencia {
+  const diff = atual - anterior;
+  if (Math.abs(diff) <= tolerancia) return "estavel";
+  return diff > 0 ? "subiu" : "caiu";
+}
+
+function iconeTendencia(t: Tendencia): string {
+  if (t === "subiu") return "↑";
+  if (t === "caiu") return "↓";
+  return "→";
+}
+
+function textoTendencia(
+  t: Tendencia,
+  nome: string,
+  atual: number,
+  anterior: number,
+  unidade: string,
+): string {
+  if (anterior === 0 && atual === 0) return `${nome} sem variação relevante.`;
+  if (anterior === 0 && atual > 0) return `${nome} iniciou em ${atual}${unidade}.`;
+
+  const diff = arredondar(atual - anterior, 2);
+  if (t === "estavel") return `${nome} estável (${atual}${unidade}).`;
+  if (t === "subiu")
+    return `${nome} subiu ${Math.abs(diff)}${unidade} vs período anterior.`;
+  return `${nome} caiu ${Math.abs(diff)}${unidade} vs período anterior.`;
 }
 
 export default function Historico({ atletaId }: Props) {
@@ -105,7 +143,10 @@ export default function Historico({ atletaId }: Props) {
   );
 
   const avaliacoesComResultado = useMemo(
-    () => avaliacoes.filter((avaliacao) => avaliacao.resultado),
+    () =>
+      avaliacoes
+        .filter((avaliacao) => avaliacao.resultado)
+        .sort((a, b) => +new Date(a.data) - +new Date(b.data)),
     [avaliacoes],
   );
 
@@ -115,7 +156,6 @@ export default function Historico({ atletaId }: Props) {
     const taxas = avaliacoesComResultado.map(
       (avaliacao) => avaliacao.resultado?.taxaSudorese ?? 0,
     );
-
     return Math.round(calcularMedia(taxas));
   }, [avaliacoesComResultado]);
 
@@ -123,8 +163,7 @@ export default function Historico({ atletaId }: Props) {
     const perdas = avaliacoesComResultado.map(
       (avaliacao) => avaliacao.resultado?.perdaHidricaPercentual ?? 0,
     );
-
-    return parseFloat(calcularMedia(perdas).toFixed(2));
+    return arredondar(calcularMedia(perdas), 2);
   }, [avaliacoesComResultado]);
 
   const totalRiscosAltosOuCriticos = useMemo(() => {
@@ -133,23 +172,107 @@ export default function Historico({ atletaId }: Props) {
       const possuiRiscoImportante = riscos.some(
         (risco) => risco.nivel === "alto" || risco.nivel === "critico",
       );
-
       return possuiRiscoImportante ? total + 1 : total;
     }, 0);
   }, [avaliacoesComResultado]);
 
-  function handleExportarCsv() {
+  const longitudinal = useMemo(() => {
+    const sessoes = avaliacoesComResultado;
+    const tamanho = sessoes.length;
+
+    const ultimas3 = tamanho >= 3 ? sessoes.slice(tamanho - 3) : sessoes;
+    const anteriores3 =
+      tamanho >= 6
+        ? sessoes.slice(tamanho - 6, tamanho - 3)
+        : sessoes.slice(0, Math.max(0, tamanho - ultimas3.length));
+
+    const mediaTaxaAtual = calcularMedia(
+      ultimas3.map((a) => a.resultado?.taxaSudorese ?? 0),
+    );
+    const mediaTaxaAnterior = calcularMedia(
+      anteriores3.map((a) => a.resultado?.taxaSudorese ?? 0),
+    );
+
+    const mediaPerdaAtual = calcularMedia(
+      ultimas3.map((a) => a.resultado?.perdaHidricaPercentual ?? 0),
+    );
+    const mediaPerdaAnterior = calcularMedia(
+      anteriores3.map((a) => a.resultado?.perdaHidricaPercentual ?? 0),
+    );
+
+    const riscosAltosAtual = ultimas3.reduce((acc, a) => {
+      const riscos = a.resultado?.riscos ?? [];
+      const tem = riscos.some((r) => r.nivel === "alto" || r.nivel === "critico");
+      return tem ? acc + 1 : acc;
+    }, 0);
+
+    const riscosAltosAnterior = anteriores3.reduce((acc, a) => {
+      const riscos = a.resultado?.riscos ?? [];
+      const tem = riscos.some((r) => r.nivel === "alto" || r.nivel === "critico");
+      return tem ? acc + 1 : acc;
+    }, 0);
+
+    const tendenciaTaxa = detectarTendencia(mediaTaxaAtual, mediaTaxaAnterior, 30);
+    const tendenciaPerda = detectarTendencia(mediaPerdaAtual, mediaPerdaAnterior, 0.15);
+    const tendenciaRisco = detectarTendencia(riscosAltosAtual, riscosAltosAnterior, 0);
+
+    return {
+      amostraAtual: ultimas3.length,
+      amostraAnterior: anteriores3.length,
+      mediaTaxaAtual: Math.round(mediaTaxaAtual),
+      mediaTaxaAnterior: Math.round(mediaTaxaAnterior),
+      mediaPerdaAtual: arredondar(mediaPerdaAtual, 2),
+      mediaPerdaAnterior: arredondar(mediaPerdaAnterior, 2),
+      riscosAltosAtual,
+      riscosAltosAnterior,
+      tendenciaTaxa,
+      tendenciaPerda,
+      tendenciaRisco,
+    };
+  }, [avaliacoesComResultado]);
+
+  const janelasTempo = useMemo(() => {
+    const agora = new Date();
+
+    const em7dias = avaliacoesComResultado.filter((a) => {
+      const diffMs = agora.getTime() - new Date(a.data).getTime();
+      return diffMs <= 7 * 24 * 60 * 60 * 1000;
+    });
+
+    const em30dias = avaliacoesComResultado.filter((a) => {
+      const diffMs = agora.getTime() - new Date(a.data).getTime();
+      return diffMs <= 30 * 24 * 60 * 60 * 1000;
+    });
+
+    const m7 = arredondar(
+      calcularMedia(em7dias.map((a) => a.resultado?.perdaHidricaPercentual ?? 0)),
+      2,
+    );
+    const m30 = arredondar(
+      calcularMedia(em30dias.map((a) => a.resultado?.perdaHidricaPercentual ?? 0)),
+      2,
+    );
+
+    return {
+      s7: em7dias.length,
+      s30: em30dias.length,
+      perda7: m7,
+      perda30: m30,
+    };
+  }, [avaliacoesComResultado]);
+
+  async function handleExportarCsv() {
     if (avaliacoesComResultado.length === 0) {
       setMensagemExportacao("Não há avaliações com resultado para exportar.");
       return;
     }
 
-    const retorno = exportarCsvAvaliacoes(avaliacoesComResultado);
+    const retorno = await exportarCsvAvaliacoes(avaliacoesComResultado);
     setMensagemExportacao(retorno.mensagem);
   }
 
-  function handleExportarSessao(avaliacao: Avaliacao) {
-    const retorno = exportarCsvAvaliacoes([avaliacao]);
+  async function handleExportarSessao(avaliacao: Avaliacao) {
+    const retorno = await exportarCsvAvaliacoes([avaliacao]);
     setMensagemExportacao(retorno.mensagem);
   }
 
@@ -174,9 +297,7 @@ export default function Historico({ atletaId }: Props) {
 
         {totalSessoes === 0 ? (
           <View style={s.vazio}>
-            <Text style={s.vazioTexto}>
-              Nenhuma avaliação registrada ainda.
-            </Text>
+            <Text style={s.vazioTexto}>Nenhuma avaliação registrada ainda.</Text>
           </View>
         ) : (
           <>
@@ -200,15 +321,63 @@ export default function Historico({ atletaId }: Props) {
                 </View>
 
                 <View style={s.painelMetric}>
-                  <Text style={s.painelValor}>
-                    {totalRiscosAltosOuCriticos}
-                  </Text>
+                  <Text style={s.painelValor}>{totalRiscosAltosOuCriticos}</Text>
                   <Text style={s.painelLabel}>risco alto/crítico</Text>
+                </View>
+              </View>
+
+              <View style={s.divisor} />
+
+              <Text style={s.subTitulo}>
+                Tendência real (últimas {longitudinal.amostraAtual} vs anteriores{" "}
+                {longitudinal.amostraAnterior})
+              </Text>
+
+              <View style={s.tendenciaBox}>
+                <Text style={s.tendenciaItem}>
+                  {iconeTendencia(longitudinal.tendenciaTaxa)}{" "}
+                  {textoTendencia(
+                    longitudinal.tendenciaTaxa,
+                    "Taxa de sudorese",
+                    longitudinal.mediaTaxaAtual,
+                    longitudinal.mediaTaxaAnterior,
+                    " ml/h",
+                  )}
+                </Text>
+                <Text style={s.tendenciaItem}>
+                  {iconeTendencia(longitudinal.tendenciaPerda)}{" "}
+                  {textoTendencia(
+                    longitudinal.tendenciaPerda,
+                    "Perda hídrica",
+                    longitudinal.mediaPerdaAtual,
+                    longitudinal.mediaPerdaAnterior,
+                    "%",
+                  )}
+                </Text>
+                <Text style={s.tendenciaItem}>
+                  {iconeTendencia(longitudinal.tendenciaRisco)} Risco alto/crítico:{" "}
+                  {longitudinal.riscosAltosAtual} vs {longitudinal.riscosAltosAnterior}.
+                </Text>
+              </View>
+
+              <View style={s.divisor} />
+
+              <Text style={s.subTitulo}>Janela temporal</Text>
+              <View style={s.janelasRow}>
+                <View style={s.janelaCard}>
+                  <Text style={s.janelaTitulo}>7 dias</Text>
+                  <Text style={s.janelaValor}>{janelasTempo.s7} sessões</Text>
+                  <Text style={s.janelaSub}>Perda média: {janelasTempo.perda7}%</Text>
+                </View>
+                <View style={s.janelaCard}>
+                  <Text style={s.janelaTitulo}>30 dias</Text>
+                  <Text style={s.janelaValor}>{janelasTempo.s30} sessões</Text>
+                  <Text style={s.janelaSub}>Perda média: {janelasTempo.perda30}%</Text>
                 </View>
               </View>
             </View>
 
-            {avaliacoesComResultado.map((avaliacao) => {
+            {[...avaliacoesComResultado].reverse().map((avaliacao) => {
               const resultado = avaliacao.resultado;
               if (!resultado) return null;
 
@@ -220,9 +389,7 @@ export default function Historico({ atletaId }: Props) {
                 <View key={avaliacao.id} style={s.card}>
                   <View style={s.cardTopo}>
                     <View style={s.cardDataContainer}>
-                      <Text style={s.cardData}>
-                        {formatarDataHora(avaliacao.data)}
-                      </Text>
+                      <Text style={s.cardData}>{formatarDataHora(avaliacao.data)}</Text>
 
                       {avaliacao.preExercicio.modalidade && (
                         <Text style={s.cardSubInfo}>
@@ -248,9 +415,7 @@ export default function Historico({ atletaId }: Props) {
 
                   <View style={s.cardMetrics}>
                     <View style={s.metric}>
-                      <Text style={s.metricValor}>
-                        {resultado.taxaSudorese}
-                      </Text>
+                      <Text style={s.metricValor}>{resultado.taxaSudorese}</Text>
                       <Text style={s.metricLabel}>ml/h</Text>
                     </View>
 
@@ -285,9 +450,7 @@ export default function Historico({ atletaId }: Props) {
                       )}
 
                       {typeof ambiente.vento === "number" && (
-                        <Text style={s.infoTexto}>
-                          Vento: {ambiente.vento} km/h
-                        </Text>
+                        <Text style={s.infoTexto}>Vento: {ambiente.vento} km/h</Text>
                       )}
                     </View>
                   )}
@@ -313,9 +476,7 @@ export default function Historico({ atletaId }: Props) {
                           {LABELS_CATEGORIA_RISCO[riscoPrincipal.categoria]}
                         </Text>
 
-                        <Text style={s.riscoMensagem}>
-                          {riscoPrincipal.mensagem}
-                        </Text>
+                        <Text style={s.riscoMensagem}>{riscoPrincipal.mensagem}</Text>
                       </View>
                     </View>
                   )}
@@ -426,6 +587,52 @@ const s = StyleSheet.create({
     fontWeight: "600",
     textAlign: "center",
     marginTop: spacing.xs,
+  },
+  divisor: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+  },
+  subTitulo: {
+    color: colors.text,
+    fontSize: fontSize.sm,
+    fontWeight: "700",
+    marginBottom: spacing.sm,
+  },
+  tendenciaBox: {
+    gap: spacing.xs,
+  },
+  tendenciaItem: {
+    color: "#444",
+    fontSize: fontSize.xs,
+    lineHeight: 18,
+  },
+  janelasRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  janelaCard: {
+    flex: 1,
+    backgroundColor: colors.background,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+  },
+  janelaTitulo: {
+    color: colors.text,
+    fontWeight: "700",
+    fontSize: fontSize.sm,
+  },
+  janelaValor: {
+    color: colors.primary,
+    fontWeight: "700",
+    fontSize: fontSize.md,
+    marginTop: 4,
+  },
+  janelaSub: {
+    color: "#555",
+    fontSize: fontSize.xs,
+    marginTop: 2,
   },
   card: {
     backgroundColor: colors.white,
