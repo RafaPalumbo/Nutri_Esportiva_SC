@@ -25,8 +25,6 @@ interface Props {
   atletaId: string;
 }
 
-type Tendencia = "subiu" | "caiu" | "estavel";
-
 const CORES_CLASSIFICACAO: Record<ClassificacaoPerda, string> = {
   leve: "#81C784",
   moderada: "#FFB74D",
@@ -94,38 +92,6 @@ function calcularMedia(valores: number[]): number {
   return soma / valores.length;
 }
 
-function arredondar(valor: number, casas = 2): number {
-  return Number(valor.toFixed(casas));
-}
-
-function detectarTendencia(atual: number, anterior: number, tolerancia: number): Tendencia {
-  const diff = atual - anterior;
-  if (Math.abs(diff) <= tolerancia) return "estavel";
-  return diff > 0 ? "subiu" : "caiu";
-}
-
-function iconeTendencia(t: Tendencia): string {
-  if (t === "subiu") return "↑";
-  if (t === "caiu") return "↓";
-  return "→";
-}
-
-function textoTendencia(
-  t: Tendencia,
-  nome: string,
-  atual: number,
-  anterior: number,
-  unidade: string,
-): string {
-  if (anterior === 0 && atual === 0) return `${nome} sem variação relevante.`;
-  if (anterior === 0 && atual > 0) return `${nome} iniciou em ${atual}${unidade}.`;
-
-  const diff = arredondar(atual - anterior, 2);
-  if (t === "estavel") return `${nome} estável (${atual}${unidade}).`;
-  if (t === "subiu") return `${nome} subiu ${Math.abs(diff)}${unidade} vs período anterior.`;
-  return `${nome} caiu ${Math.abs(diff)}${unidade} vs período anterior.`;
-}
-
 export default function Historico({ atletaId }: Props) {
   const insets = useSafeAreaInsets();
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
@@ -139,10 +105,7 @@ export default function Historico({ atletaId }: Props) {
   );
 
   const avaliacoesComResultado = useMemo(
-    () =>
-      avaliacoes
-        .filter((avaliacao) => avaliacao.resultado)
-        .sort((a, b) => +new Date(a.data) - +new Date(b.data)),
+    () => avaliacoes.filter((avaliacao) => avaliacao.resultado),
     [avaliacoes],
   );
 
@@ -159,87 +122,15 @@ export default function Historico({ atletaId }: Props) {
     const perdas = avaliacoesComResultado.map(
       (avaliacao) => avaliacao.resultado?.perdaHidricaPercentual ?? 0,
     );
-    return arredondar(calcularMedia(perdas), 2);
+    return Number(calcularMedia(perdas).toFixed(2));
   }, [avaliacoesComResultado]);
 
   const totalRiscosAltosOuCriticos = useMemo(() => {
     return avaliacoesComResultado.reduce((total, avaliacao) => {
       const riscos = avaliacao.resultado?.riscos ?? [];
-      const possuiRiscoImportante = riscos.some(
-        (risco) => risco.nivel === "alto" || risco.nivel === "critico",
-      );
-      return possuiRiscoImportante ? total + 1 : total;
+      const possui = riscos.some((r) => r.nivel === "alto" || r.nivel === "critico");
+      return possui ? total + 1 : total;
     }, 0);
-  }, [avaliacoesComResultado]);
-
-  const longitudinal = useMemo(() => {
-    const sessoes = avaliacoesComResultado;
-    const tamanho = sessoes.length;
-
-    const ultimas3 = tamanho >= 3 ? sessoes.slice(tamanho - 3) : sessoes;
-    const anteriores3 =
-      tamanho >= 6
-        ? sessoes.slice(tamanho - 6, tamanho - 3)
-        : sessoes.slice(0, Math.max(0, tamanho - ultimas3.length));
-
-    const mediaTaxaAtual = calcularMedia(ultimas3.map((a) => a.resultado?.taxaSudorese ?? 0));
-    const mediaTaxaAnterior = calcularMedia(
-      anteriores3.map((a) => a.resultado?.taxaSudorese ?? 0),
-    );
-
-    const mediaPerdaAtual = calcularMedia(
-      ultimas3.map((a) => a.resultado?.perdaHidricaPercentual ?? 0),
-    );
-    const mediaPerdaAnterior = calcularMedia(
-      anteriores3.map((a) => a.resultado?.perdaHidricaPercentual ?? 0),
-    );
-
-    const riscosAltosAtual = ultimas3.reduce((acc, a) => {
-      const riscos = a.resultado?.riscos ?? [];
-      const tem = riscos.some((r) => r.nivel === "alto" || r.nivel === "critico");
-      return tem ? acc + 1 : acc;
-    }, 0);
-
-    const riscosAltosAnterior = anteriores3.reduce((acc, a) => {
-      const riscos = a.resultado?.riscos ?? [];
-      const tem = riscos.some((r) => r.nivel === "alto" || r.nivel === "critico");
-      return tem ? acc + 1 : acc;
-    }, 0);
-
-    return {
-      amostraAtual: ultimas3.length,
-      amostraAnterior: anteriores3.length,
-      mediaTaxaAtual: Math.round(mediaTaxaAtual),
-      mediaTaxaAnterior: Math.round(mediaTaxaAnterior),
-      mediaPerdaAtual: arredondar(mediaPerdaAtual, 2),
-      mediaPerdaAnterior: arredondar(mediaPerdaAnterior, 2),
-      riscosAltosAtual,
-      riscosAltosAnterior,
-      tendenciaTaxa: detectarTendencia(mediaTaxaAtual, mediaTaxaAnterior, 30),
-      tendenciaPerda: detectarTendencia(mediaPerdaAtual, mediaPerdaAnterior, 0.15),
-      tendenciaRisco: detectarTendencia(riscosAltosAtual, riscosAltosAnterior, 0),
-    };
-  }, [avaliacoesComResultado]);
-
-  const janelasTempo = useMemo(() => {
-    const agora = new Date();
-
-    const em7dias = avaliacoesComResultado.filter((a) => {
-      const diffMs = agora.getTime() - new Date(a.data).getTime();
-      return diffMs <= 7 * 24 * 60 * 60 * 1000;
-    });
-
-    const em30dias = avaliacoesComResultado.filter((a) => {
-      const diffMs = agora.getTime() - new Date(a.data).getTime();
-      return diffMs <= 30 * 24 * 60 * 60 * 1000;
-    });
-
-    return {
-      s7: em7dias.length,
-      s30: em30dias.length,
-      perda7: arredondar(calcularMedia(em7dias.map((a) => a.resultado?.perdaHidricaPercentual ?? 0)), 2),
-      perda30: arredondar(calcularMedia(em30dias.map((a) => a.resultado?.perdaHidricaPercentual ?? 0)), 2),
-    };
   }, [avaliacoesComResultado]);
 
   async function handleExportarCsv() {
@@ -261,7 +152,10 @@ export default function Historico({ atletaId }: Props) {
       <Header titulo="DeltaH" />
 
       <ScrollView
-        contentContainerStyle={[s.scroll, { paddingBottom: Math.max(insets.bottom, 16) + 90 }]}
+        contentContainerStyle={[
+          s.scroll,
+          { paddingBottom: Math.max(insets.bottom, 16) + 90 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={s.container}>
@@ -311,62 +205,9 @@ export default function Historico({ atletaId }: Props) {
                     <Text style={s.painelLabel}>risco alto/crítico</Text>
                   </View>
                 </View>
-
-                <View style={s.divisor} />
-
-                <Text style={s.subTitulo}>
-                  Tendência real (últimas {longitudinal.amostraAtual} vs anteriores{" "}
-                  {longitudinal.amostraAnterior})
-                </Text>
-
-                <View style={s.tendenciaBox}>
-                  <Text style={s.tendenciaItem}>
-                    {iconeTendencia(longitudinal.tendenciaTaxa)}{" "}
-                    {textoTendencia(
-                      longitudinal.tendenciaTaxa,
-                      "Taxa de sudorese",
-                      longitudinal.mediaTaxaAtual,
-                      longitudinal.mediaTaxaAnterior,
-                      " ml/h",
-                    )}
-                  </Text>
-
-                  <Text style={s.tendenciaItem}>
-                    {iconeTendencia(longitudinal.tendenciaPerda)}{" "}
-                    {textoTendencia(
-                      longitudinal.tendenciaPerda,
-                      "Perda hídrica",
-                      longitudinal.mediaPerdaAtual,
-                      longitudinal.mediaPerdaAnterior,
-                      "%",
-                    )}
-                  </Text>
-
-                  <Text style={s.tendenciaItem}>
-                    {iconeTendencia(longitudinal.tendenciaRisco)} Risco alto/crítico:{" "}
-                    {longitudinal.riscosAltosAtual} vs {longitudinal.riscosAltosAnterior}.
-                  </Text>
-                </View>
-
-                <View style={s.divisor} />
-
-                <Text style={s.subTitulo}>Janela temporal</Text>
-                <View style={s.janelasRow}>
-                  <View style={s.janelaCard}>
-                    <Text style={s.janelaTitulo}>7 dias</Text>
-                    <Text style={s.janelaValor}>{janelasTempo.s7} sessões</Text>
-                    <Text style={s.janelaSub}>Perda média: {janelasTempo.perda7}%</Text>
-                  </View>
-
-                  <View style={s.janelaCard}>
-                    <Text style={s.janelaTitulo}>30 dias</Text>
-                    <Text style={s.janelaValor}>{janelasTempo.s30} sessões</Text>
-                    <Text style={s.janelaSub}>Perda média: {janelasTempo.perda30}%</Text>
-                  </View>
-                </View>
               </View>
 
-              {[...avaliacoesComResultado].reverse().map((avaliacao) => {
+              {avaliacoesComResultado.map((avaliacao) => {
                 const resultado = avaliacao.resultado;
                 if (!resultado) return null;
 
@@ -379,9 +220,10 @@ export default function Historico({ atletaId }: Props) {
                     <View style={s.cardTopo}>
                       <View style={s.cardDataContainer}>
                         <Text style={s.cardData}>{formatarDataHora(avaliacao.data)}</Text>
-
                         {avaliacao.preExercicio.modalidade && (
-                          <Text style={s.cardSubInfo}>{avaliacao.preExercicio.modalidade}</Text>
+                          <Text style={s.cardSubInfo}>
+                            {avaliacao.preExercicio.modalidade}
+                          </Text>
                         )}
                       </View>
 
@@ -402,14 +244,7 @@ export default function Historico({ atletaId }: Props) {
 
                     <View style={s.cardMetrics}>
                       <View style={s.metric}>
-                        <Text
-                          style={s.metricValor}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                          minimumFontScale={0.75}
-                        >
-                          {resultado.taxaSudorese}
-                        </Text>
+                        <Text style={s.metricValor}>{resultado.taxaSudorese}</Text>
                         <Text style={s.metricLabel}>ml/h</Text>
                       </View>
 
@@ -419,14 +254,7 @@ export default function Historico({ atletaId }: Props) {
                       </View>
 
                       <View style={s.metric}>
-                        <Text
-                          style={s.metricValor}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                          minimumFontScale={0.75}
-                        >
-                          {resultado.reposicaoRecomendada}
-                        </Text>
+                        <Text style={s.metricValor}>{resultado.reposicaoRecomendada}</Text>
                         <Text style={s.metricLabel}>ml repor</Text>
                       </View>
                     </View>
@@ -438,16 +266,6 @@ export default function Historico({ atletaId }: Props) {
                           {ambiente.cidade} • {ambiente.temperatura}°C • umidade{" "}
                           {ambiente.umidade}%
                         </Text>
-
-                        {typeof ambiente.sensacaoTermica === "number" && (
-                          <Text style={s.infoTexto}>
-                            Sensação térmica: {ambiente.sensacaoTermica}°C
-                          </Text>
-                        )}
-
-                        {typeof ambiente.vento === "number" && (
-                          <Text style={s.infoTexto}>Vento: {ambiente.vento} km/h</Text>
-                        )}
                       </View>
                     )}
 
@@ -522,11 +340,7 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  btnExportarText: {
-    color: colors.white,
-    fontWeight: "700",
-    fontSize: fontSize.sm,
-  },
+  btnExportarText: { color: colors.white, fontWeight: "700", fontSize: fontSize.sm },
   feedbackBox: {
     backgroundColor: "#EAF7F1",
     borderWidth: 1,
@@ -536,11 +350,7 @@ const s = StyleSheet.create({
     paddingVertical: spacing.sm,
     marginBottom: spacing.md,
   },
-  feedbackText: {
-    color: "#217A47",
-    fontSize: fontSize.sm,
-    fontWeight: "700",
-  },
+  feedbackText: { color: "#217A47", fontSize: fontSize.sm, fontWeight: "700" },
   vazio: {
     alignItems: "center",
     marginTop: spacing.xl,
@@ -557,17 +367,8 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F1F1F1",
   },
-  painelTitulo: {
-    color: colors.text,
-    fontSize: fontSize.md,
-    fontWeight: "800",
-    marginBottom: spacing.sm,
-  },
-  painelGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
+  painelTitulo: { color: colors.text, fontSize: fontSize.md, fontWeight: "800", marginBottom: spacing.sm },
+  painelGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   painelMetric: {
     width: "48%",
     backgroundColor: "#FAFAFA",
@@ -577,63 +378,13 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F0F0F0",
   },
-  painelValor: {
-    color: colors.primary,
-    fontSize: fontSize.xl,
-    fontWeight: "800",
-  },
+  painelValor: { color: colors.primary, fontSize: fontSize.xl, fontWeight: "800" },
   painelLabel: {
     color: "#666",
     fontSize: fontSize.xs,
     fontWeight: "700",
     textAlign: "center",
     marginTop: spacing.xs,
-  },
-  divisor: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-  },
-  subTitulo: {
-    color: colors.text,
-    fontSize: fontSize.sm,
-    fontWeight: "700",
-    marginBottom: spacing.sm,
-  },
-  tendenciaBox: {
-    gap: spacing.xs,
-  },
-  tendenciaItem: {
-    color: "#444",
-    fontSize: fontSize.xs,
-    lineHeight: 18,
-  },
-  janelasRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  janelaCard: {
-    flex: 1,
-    backgroundColor: colors.background,
-    borderRadius: radius.md,
-    padding: spacing.sm,
-  },
-  janelaTitulo: {
-    color: colors.text,
-    fontWeight: "700",
-    fontSize: fontSize.sm,
-  },
-  janelaValor: {
-    color: colors.primary,
-    fontWeight: "700",
-    fontSize: fontSize.md,
-    marginTop: 4,
-  },
-  janelaSub: {
-    color: "#555",
-    fontSize: fontSize.xs,
-    marginTop: 2,
   },
   card: {
     backgroundColor: colors.white,
@@ -650,28 +401,15 @@ const s = StyleSheet.create({
     marginBottom: spacing.sm,
     gap: spacing.sm,
   },
-  cardDataContainer: { flex: 1, minWidth: 0 },
-  cardData: {
-    fontSize: fontSize.md,
-    fontWeight: "800",
-    color: colors.text,
-  },
-  cardSubInfo: {
-    fontSize: fontSize.xs,
-    color: "#666",
-    marginTop: spacing.xs,
-  },
+  cardDataContainer: { flex: 1 },
+  cardData: { fontSize: fontSize.md, fontWeight: "800", color: colors.text },
+  cardSubInfo: { fontSize: fontSize.xs, color: "#666", marginTop: spacing.xs },
   badge: {
     borderRadius: radius.sm,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    maxWidth: "45%",
   },
-  badgeText: {
-    color: "#fff",
-    fontWeight: "800",
-    fontSize: fontSize.xs,
-  },
+  badgeText: { color: "#fff", fontWeight: "800", fontSize: fontSize.xs },
   cardMetrics: {
     flexDirection: "row",
     justifyContent: "space-around",
@@ -680,23 +418,9 @@ const s = StyleSheet.create({
     paddingTop: spacing.sm,
     marginTop: spacing.xs,
   },
-  metric: {
-    alignItems: "center",
-    flex: 1,
-    minWidth: 0,
-  },
-  metricValor: {
-    fontSize: fontSize.lg,
-    fontWeight: "800",
-    color: colors.primary,
-    maxWidth: "100%",
-  },
-  metricLabel: {
-    fontSize: fontSize.xs,
-    color: "#666",
-    fontWeight: "700",
-    marginTop: 2,
-  },
+  metric: { alignItems: "center", flex: 1 },
+  metricValor: { fontSize: fontSize.lg, fontWeight: "800", color: colors.primary },
+  metricLabel: { fontSize: fontSize.xs, color: "#666", fontWeight: "700", marginTop: 2 },
   infoBox: {
     backgroundColor: "#FAFAFA",
     borderRadius: radius.md,
@@ -705,17 +429,8 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F0F0F0",
   },
-  infoTitulo: {
-    color: colors.text,
-    fontSize: fontSize.sm,
-    fontWeight: "800",
-    marginBottom: spacing.xs,
-  },
-  infoTexto: {
-    color: "#555",
-    fontSize: fontSize.xs,
-    marginBottom: 2,
-  },
+  infoTitulo: { color: colors.text, fontSize: fontSize.sm, fontWeight: "800", marginBottom: spacing.xs },
+  infoTexto: { color: "#555", fontSize: fontSize.xs, marginBottom: 2 },
   riscoBox: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -732,23 +447,10 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
-  riscoBadgeText: {
-    color: "#fff",
-    fontWeight: "800",
-    fontSize: fontSize.xs,
-  },
+  riscoBadgeText: { color: "#fff", fontWeight: "800", fontSize: fontSize.xs },
   riscoConteudo: { flex: 1 },
-  riscoTitulo: {
-    color: colors.text,
-    fontSize: fontSize.sm,
-    fontWeight: "800",
-    marginBottom: spacing.xs,
-  },
-  riscoMensagem: {
-    color: "#555",
-    fontSize: fontSize.xs,
-    lineHeight: 17,
-  },
+  riscoTitulo: { color: colors.text, fontSize: fontSize.sm, fontWeight: "800", marginBottom: spacing.xs },
+  riscoMensagem: { color: "#555", fontSize: fontSize.xs, lineHeight: 17 },
   btnExportarSessao: {
     alignSelf: "flex-start",
     borderWidth: 1,
@@ -759,15 +461,6 @@ const s = StyleSheet.create({
     marginTop: spacing.sm,
     backgroundColor: "#FFF",
   },
-  btnExportarSessaoText: {
-    color: colors.primary,
-    fontSize: fontSize.sm,
-    fontWeight: "800",
-  },
-  alerta: {
-    marginTop: spacing.sm,
-    fontSize: fontSize.xs,
-    color: "#FF7043",
-    fontWeight: "700",
-  },
+  btnExportarSessaoText: { color: colors.primary, fontSize: fontSize.sm, fontWeight: "800" },
+  alerta: { marginTop: spacing.sm, fontSize: fontSize.xs, color: "#FF7043", fontWeight: "700" },
 });

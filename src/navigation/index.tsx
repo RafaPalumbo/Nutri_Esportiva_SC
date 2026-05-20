@@ -3,6 +3,7 @@ import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Login from "../screens/Login";
 import Cadastro from "../screens/Cadastro";
@@ -40,8 +41,11 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator();
 
 function MainTabs() {
+  const insets = useSafeAreaInsets();
   const { usuario } = useAuth();
   const atletaId = usuario?.id ?? "1";
+
+  const tabBarBottomPadding = Math.max(insets.bottom, 8);
 
   return (
     <Tab.Navigator
@@ -50,17 +54,18 @@ function MainTabs() {
         tabBarActiveTintColor: "#C62828",
         tabBarInactiveTintColor: "#999",
         tabBarStyle: {
-          height: 64,
-          paddingBottom: 8,
+          height: 56 + tabBarBottomPadding,
           paddingTop: 6,
+          paddingBottom: tabBarBottomPadding,
+        },
+        tabBarLabelStyle: {
+          fontSize: 12,
         },
         tabBarIcon: ({ color, size }) => {
           let iconName: keyof typeof Ionicons.glyphMap = "home-outline";
-
           if (route.name === "InicioTab") iconName = "home-outline";
           if (route.name === "HistoricoTab") iconName = "time-outline";
           if (route.name === "ContaTab") iconName = "person-outline";
-
           return <Ionicons name={iconName} size={size} color={color} />;
         },
       })}
@@ -73,11 +78,7 @@ function MainTabs() {
       <Tab.Screen name="HistoricoTab" options={{ title: "Histórico" }}>
         {() => <Historico atletaId={atletaId} />}
       </Tab.Screen>
-      <Tab.Screen
-        name="ContaTab"
-        component={Conta}
-        options={{ title: "Conta" }}
-      />
+      <Tab.Screen name="ContaTab" component={Conta} options={{ title: "Conta" }} />
     </Tab.Navigator>
   );
 }
@@ -98,10 +99,7 @@ export default function AppNavigator() {
         ) : (
           <>
             <Stack.Screen name="MainTabs" component={MainTabs} />
-            <Stack.Screen
-              name="DadosPosExercicio"
-              component={DadosPosExercicioScreen}
-            />
+            <Stack.Screen name="DadosPosExercicio" component={DadosPosExercicioScreen} />
             <Stack.Screen name="Resultado" component={Resultado} />
             <Stack.Screen name="LGPD" component={TelaLGPD} />
           </>

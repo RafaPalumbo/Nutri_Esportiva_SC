@@ -1,20 +1,16 @@
-import "./global.css";
-import { useEffect } from "react";
-import { Platform } from "react-native";
+import React from "react";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import AppNavigator from "./src/navigation";
 import { AuthProvider } from "./src/context/AuthContext";
-import Navigation from "./src/navigation";
-import { initDatabase } from "./src/database";
 
 export default function App() {
-  useEffect(() => {
-    if (Platform.OS !== "web") {
-      initDatabase();
-    }
-  }, []);
-
   return (
-    <AuthProvider>
-      <Navigation />
-    </AuthProvider>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <StatusBar style="dark" translucent={false} />
+        <AppNavigator />
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }

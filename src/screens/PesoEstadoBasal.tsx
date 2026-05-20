@@ -9,7 +9,7 @@ import {
   Platform,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import Header from "../components/Header";
 import CheckItem from "../components/CheckItem";
 import { colors, spacing, radius, fontSize } from "../theme";
@@ -53,11 +53,14 @@ export default function PesoEstadoBasal({ navigation }: any) {
         sintomas: sintomasFinais,
         pesadoCorretamente,
       },
+      ambiente,
     });
   }
 
+  const podeAvancar = Boolean(massa && corSelecionada !== null);
+
   return (
-    <View style={s.root}>
+    <SafeAreaView style={s.root} edges={["left", "right"]}>
       <Header titulo="DeltaH" />
 
       <ScrollView
@@ -160,13 +163,17 @@ export default function PesoEstadoBasal({ navigation }: any) {
               />
             )}
 
-            <TouchableOpacity style={s.avancar} onPress={handleAvancar}>
+            <TouchableOpacity
+              style={[s.avancar, !podeAvancar && s.avancarDisabled]}
+              onPress={handleAvancar}
+              disabled={!podeAvancar}
+            >
               <Text style={s.avancarText}>Avançar &gt;&gt;</Text>
             </TouchableOpacity>
           </LinearGradient>
         </View>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -275,6 +282,7 @@ const s = StyleSheet.create({
     paddingVertical: spacing.sm,
     backgroundColor: "rgba(255,255,255,0.12)",
   },
+  avancarDisabled: { opacity: 0.5 },
   avancarText: {
     color: colors.white,
     fontWeight: "800",

@@ -11,7 +11,14 @@ export default function Header({ titulo }: Props) {
   const insets = useSafeAreaInsets();
 
   return (
-    <View style={[s.container, { paddingTop: Math.max(insets.top, spacing.sm) }]}>
+    <View
+      style={[
+        s.container,
+        {
+          paddingTop: Math.max(insets.top, spacing.sm),
+        },
+      ]}
+    >
       <Image
         source={require("../../assets/logo.png")}
         style={s.logo}
