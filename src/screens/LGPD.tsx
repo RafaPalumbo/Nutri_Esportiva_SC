@@ -7,78 +7,81 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Platform,
 } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function TelaLGPD() {
   const navigation = useNavigation<any>();
-  return (
-    <View style={styles.container}>
-      <Text style={styles.titulo}>Privacidade e LGPD</Text>
+  const insets = useSafeAreaInsets();
 
-      <ScrollView>
-        <Text style={styles.texto}>
-          Este aplicativo segue a Lei Geral de Proteção de Dados (LGPD).
-          {"\n\n"}
-          Seus dados são utilizados apenas para fins relacionados à hidratação
-          esportiva e melhoria da experiência do usuário.
-          {"\n\n"}
-          Garantimos:
-          {"\n"}• Segurança dos dados
-          {"\n"}• Privacidade das informações
-          {"\n"}• Transparência no uso dos dados
-          {"\n"}• Possibilidade de exclusão da conta
-          {"\n\n"}
-          Ao utilizar o aplicativo, você concorda com nossa política de
-          privacidade.
-        </Text>
-      </ScrollView>
-      <TouchableOpacity
-        onPress={() => navigation.goBack()}
-        style={styles.setaVoltar}
-      >
-        <Ionicons name="arrow-back-circle" size={42} color="#8B0000" />
-      </TouchableOpacity>
-    </View>
+  return (
+    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+      <View style={styles.container}>
+        <Text style={styles.titulo}>Privacidade e LGPD</Text>
+
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 20) + 80 },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.texto}>
+            Este aplicativo segue a Lei Geral de Proteção de Dados (LGPD).
+            {"\n\n"}
+            Seus dados são utilizados apenas para fins relacionados à hidratação
+            esportiva e melhoria da experiência do usuário.
+            {"\n\n"}
+            Garantimos:
+            {"\n"}• Segurança dos dados
+            {"\n"}• Privacidade das informações
+            {"\n"}• Transparência no uso dos dados
+            {"\n"}• Possibilidade de exclusão da conta
+            {"\n\n"}
+            Ao utilizar o aplicativo, você concorda com nossa política de
+            privacidade.
+          </Text>
+        </ScrollView>
+
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={[styles.setaVoltar, { bottom: Math.max(insets.bottom, 12) }]}
+        >
+          <Ionicons name="arrow-back-circle" size={46} color="#8B0000" />
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safe: {
     flex: 1,
     backgroundColor: "#fff",
-    padding: 20,
   },
-
+  container: {
+    flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+  },
+  scrollContent: {
+    paddingBottom: 100,
+  },
   titulo: {
     fontSize: 24,
     fontWeight: "bold",
-    marginBottom: 20,
+    marginBottom: 14,
     color: "#8B0000",
   },
-
   texto: {
     fontSize: 16,
-    lineHeight: 24,
+    lineHeight: 32,
     color: "#333",
+    paddingRight: Platform.OS === "web" ? 0 : 4,
   },
-
-  botaoVoltar: {
-    backgroundColor: "#8B0000",
-    padding: 15,
-    borderRadius: 10,
-    alignItems: "center",
-    marginTop: 20,
-  },
-
-  textoBotao: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-
   setaVoltar: {
-    alignItems: "center",
-    marginTop: 15,
-    marginBottom: 10,
+    position: "absolute",
+    alignSelf: "center",
   },
 });

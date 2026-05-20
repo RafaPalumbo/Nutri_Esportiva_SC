@@ -5,9 +5,10 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
+  Platform,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import Header from "../components/Header";
 import { colors, fontSize, radius, spacing } from "../theme";
 import { listarAvaliacoesPorAtleta } from "../database";
@@ -82,7 +83,6 @@ function formatarDataHora(dataISO: string): string {
 
 function obterRiscoPrincipal(riscos?: RiscoTriagem[]): RiscoTriagem | null {
   if (!riscos || riscos.length === 0) return null;
-
   return riscos.reduce((maior, atual) =>
     PESO_RISCO[atual.nivel] > PESO_RISCO[maior.nivel] ? atual : maior,
   );
@@ -98,11 +98,7 @@ function arredondar(valor: number, casas = 2): number {
   return Number(valor.toFixed(casas));
 }
 
-function detectarTendencia(
-  atual: number,
-  anterior: number,
-  tolerancia: number,
-): Tendencia {
+function detectarTendencia(atual: number, anterior: number, tolerancia: number): Tendencia {
   const diff = atual - anterior;
   if (Math.abs(diff) <= tolerancia) return "estavel";
   return diff > 0 ? "subiu" : "caiu";
@@ -126,12 +122,12 @@ function textoTendencia(
 
   const diff = arredondar(atual - anterior, 2);
   if (t === "estavel") return `${nome} estável (${atual}${unidade}).`;
-  if (t === "subiu")
-    return `${nome} subiu ${Math.abs(diff)}${unidade} vs período anterior.`;
+  if (t === "subiu") return `${nome} subiu ${Math.abs(diff)}${unidade} vs período anterior.`;
   return `${nome} caiu ${Math.abs(diff)}${unidade} vs período anterior.`;
 }
 
 export default function Historico({ atletaId }: Props) {
+  const insets = useSafeAreaInsets();
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [mensagemExportacao, setMensagemExportacao] = useState("");
 
@@ -186,9 +182,7 @@ export default function Historico({ atletaId }: Props) {
         ? sessoes.slice(tamanho - 6, tamanho - 3)
         : sessoes.slice(0, Math.max(0, tamanho - ultimas3.length));
 
-    const mediaTaxaAtual = calcularMedia(
-      ultimas3.map((a) => a.resultado?.taxaSudorese ?? 0),
-    );
+    const mediaTaxaAtual = calcularMedia(ultimas3.map((a) => a.resultado?.taxaSudorese ?? 0));
     const mediaTaxaAnterior = calcularMedia(
       anteriores3.map((a) => a.resultado?.taxaSudorese ?? 0),
     );
@@ -212,10 +206,6 @@ export default function Historico({ atletaId }: Props) {
       return tem ? acc + 1 : acc;
     }, 0);
 
-    const tendenciaTaxa = detectarTendencia(mediaTaxaAtual, mediaTaxaAnterior, 30);
-    const tendenciaPerda = detectarTendencia(mediaPerdaAtual, mediaPerdaAnterior, 0.15);
-    const tendenciaRisco = detectarTendencia(riscosAltosAtual, riscosAltosAnterior, 0);
-
     return {
       amostraAtual: ultimas3.length,
       amostraAnterior: anteriores3.length,
@@ -225,9 +215,9 @@ export default function Historico({ atletaId }: Props) {
       mediaPerdaAnterior: arredondar(mediaPerdaAnterior, 2),
       riscosAltosAtual,
       riscosAltosAnterior,
-      tendenciaTaxa,
-      tendenciaPerda,
-      tendenciaRisco,
+      tendenciaTaxa: detectarTendencia(mediaTaxaAtual, mediaTaxaAnterior, 30),
+      tendenciaPerda: detectarTendencia(mediaPerdaAtual, mediaPerdaAnterior, 0.15),
+      tendenciaRisco: detectarTendencia(riscosAltosAtual, riscosAltosAnterior, 0),
     };
   }, [avaliacoesComResultado]);
 
@@ -244,20 +234,11 @@ export default function Historico({ atletaId }: Props) {
       return diffMs <= 30 * 24 * 60 * 60 * 1000;
     });
 
-    const m7 = arredondar(
-      calcularMedia(em7dias.map((a) => a.resultado?.perdaHidricaPercentual ?? 0)),
-      2,
-    );
-    const m30 = arredondar(
-      calcularMedia(em30dias.map((a) => a.resultado?.perdaHidricaPercentual ?? 0)),
-      2,
-    );
-
     return {
       s7: em7dias.length,
       s30: em30dias.length,
-      perda7: m7,
-      perda30: m30,
+      perda7: arredondar(calcularMedia(em7dias.map((a) => a.resultado?.perdaHidricaPercentual ?? 0)), 2),
+      perda30: arredondar(calcularMedia(em30dias.map((a) => a.resultado?.perdaHidricaPercentual ?? 0)), 2),
     };
   }, [avaliacoesComResultado]);
 
@@ -266,7 +247,6 @@ export default function Historico({ atletaId }: Props) {
       setMensagemExportacao("Não há avaliações com resultado para exportar.");
       return;
     }
-
     const retorno = await exportarCsvAvaliacoes(avaliacoesComResultado);
     setMensagemExportacao(retorno.mensagem);
   }
@@ -277,238 +257,251 @@ export default function Historico({ atletaId }: Props) {
   }
 
   return (
-    <SafeAreaView style={s.root}>
+    <SafeAreaView style={s.root} edges={["left", "right"]}>
       <Header titulo="DeltaH" />
 
-      <ScrollView contentContainerStyle={s.scroll}>
-        <View style={s.tituloRow}>
-          <Text style={s.sectionTitle}>• Histórico de Avaliações.</Text>
+      <ScrollView
+        contentContainerStyle={[s.scroll, { paddingBottom: Math.max(insets.bottom, 16) + 90 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={s.container}>
+          <View style={s.tituloRow}>
+            <Text style={s.sectionTitle}>Histórico de Avaliações</Text>
 
-          {totalSessoes > 0 && (
-            <TouchableOpacity style={s.btnExportar} onPress={handleExportarCsv}>
-              <Text style={s.btnExportarText}>Exportar tudo</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {mensagemExportacao ? (
-          <Text style={s.mensagemExportacao}>{mensagemExportacao}</Text>
-        ) : null}
-
-        {totalSessoes === 0 ? (
-          <View style={s.vazio}>
-            <Text style={s.vazioTexto}>Nenhuma avaliação registrada ainda.</Text>
+            {totalSessoes > 0 && (
+              <TouchableOpacity style={s.btnExportar} onPress={handleExportarCsv}>
+                <Text style={s.btnExportarText}>Exportar tudo</Text>
+              </TouchableOpacity>
+            )}
           </View>
-        ) : (
-          <>
-            <View style={s.painel}>
-              <Text style={s.painelTitulo}>Painel longitudinal</Text>
 
-              <View style={s.painelGrid}>
-                <View style={s.painelMetric}>
-                  <Text style={s.painelValor}>{totalSessoes}</Text>
-                  <Text style={s.painelLabel}>sessões</Text>
-                </View>
-
-                <View style={s.painelMetric}>
-                  <Text style={s.painelValor}>{mediaTaxaSudorese}</Text>
-                  <Text style={s.painelLabel}>média ml/h</Text>
-                </View>
-
-                <View style={s.painelMetric}>
-                  <Text style={s.painelValor}>{mediaPerdaPercentual}%</Text>
-                  <Text style={s.painelLabel}>média perda</Text>
-                </View>
-
-                <View style={s.painelMetric}>
-                  <Text style={s.painelValor}>{totalRiscosAltosOuCriticos}</Text>
-                  <Text style={s.painelLabel}>risco alto/crítico</Text>
-                </View>
-              </View>
-
-              <View style={s.divisor} />
-
-              <Text style={s.subTitulo}>
-                Tendência real (últimas {longitudinal.amostraAtual} vs anteriores{" "}
-                {longitudinal.amostraAnterior})
-              </Text>
-
-              <View style={s.tendenciaBox}>
-                <Text style={s.tendenciaItem}>
-                  {iconeTendencia(longitudinal.tendenciaTaxa)}{" "}
-                  {textoTendencia(
-                    longitudinal.tendenciaTaxa,
-                    "Taxa de sudorese",
-                    longitudinal.mediaTaxaAtual,
-                    longitudinal.mediaTaxaAnterior,
-                    " ml/h",
-                  )}
-                </Text>
-                <Text style={s.tendenciaItem}>
-                  {iconeTendencia(longitudinal.tendenciaPerda)}{" "}
-                  {textoTendencia(
-                    longitudinal.tendenciaPerda,
-                    "Perda hídrica",
-                    longitudinal.mediaPerdaAtual,
-                    longitudinal.mediaPerdaAnterior,
-                    "%",
-                  )}
-                </Text>
-                <Text style={s.tendenciaItem}>
-                  {iconeTendencia(longitudinal.tendenciaRisco)} Risco alto/crítico:{" "}
-                  {longitudinal.riscosAltosAtual} vs {longitudinal.riscosAltosAnterior}.
-                </Text>
-              </View>
-
-              <View style={s.divisor} />
-
-              <Text style={s.subTitulo}>Janela temporal</Text>
-              <View style={s.janelasRow}>
-                <View style={s.janelaCard}>
-                  <Text style={s.janelaTitulo}>7 dias</Text>
-                  <Text style={s.janelaValor}>{janelasTempo.s7} sessões</Text>
-                  <Text style={s.janelaSub}>Perda média: {janelasTempo.perda7}%</Text>
-                </View>
-                <View style={s.janelaCard}>
-                  <Text style={s.janelaTitulo}>30 dias</Text>
-                  <Text style={s.janelaValor}>{janelasTempo.s30} sessões</Text>
-                  <Text style={s.janelaSub}>Perda média: {janelasTempo.perda30}%</Text>
-                </View>
-              </View>
+          {mensagemExportacao ? (
+            <View style={s.feedbackBox}>
+              <Text style={s.feedbackText}>{mensagemExportacao}</Text>
             </View>
+          ) : null}
 
-            {[...avaliacoesComResultado].reverse().map((avaliacao) => {
-              const resultado = avaliacao.resultado;
-              if (!resultado) return null;
+          {totalSessoes === 0 ? (
+            <View style={s.vazio}>
+              <Text style={s.vazioTexto}>Nenhuma avaliação registrada ainda.</Text>
+            </View>
+          ) : (
+            <>
+              <View style={s.painel}>
+                <Text style={s.painelTitulo}>Painel longitudinal</Text>
 
-              const ambiente = avaliacao.ambiente;
-              const riscoPrincipal = obterRiscoPrincipal(resultado.riscos);
-              const primeiroAlerta = resultado.alertas[0];
-
-              return (
-                <View key={avaliacao.id} style={s.card}>
-                  <View style={s.cardTopo}>
-                    <View style={s.cardDataContainer}>
-                      <Text style={s.cardData}>{formatarDataHora(avaliacao.data)}</Text>
-
-                      {avaliacao.preExercicio.modalidade && (
-                        <Text style={s.cardSubInfo}>
-                          {avaliacao.preExercicio.modalidade}
-                        </Text>
-                      )}
-                    </View>
-
-                    <View
-                      style={[
-                        s.badge,
-                        {
-                          backgroundColor:
-                            CORES_CLASSIFICACAO[resultado.classificacaoPerda],
-                        },
-                      ]}
-                    >
-                      <Text style={s.badgeText}>
-                        {LABELS_CLASSIFICACAO[resultado.classificacaoPerda]}
-                      </Text>
-                    </View>
+                <View style={s.painelGrid}>
+                  <View style={s.painelMetric}>
+                    <Text style={s.painelValor}>{totalSessoes}</Text>
+                    <Text style={s.painelLabel}>sessões</Text>
                   </View>
 
-                  <View style={s.cardMetrics}>
-                    <View style={s.metric}>
-                      <Text style={s.metricValor}>{resultado.taxaSudorese}</Text>
-                      <Text style={s.metricLabel}>ml/h</Text>
-                    </View>
-
-                    <View style={s.metric}>
-                      <Text style={s.metricValor}>
-                        {resultado.perdaHidricaPercentual}%
-                      </Text>
-                      <Text style={s.metricLabel}>perda</Text>
-                    </View>
-
-                    <View style={s.metric}>
-                      <Text style={s.metricValor}>
-                        {resultado.reposicaoRecomendada}
-                      </Text>
-                      <Text style={s.metricLabel}>ml repor</Text>
-                    </View>
+                  <View style={s.painelMetric}>
+                    <Text style={s.painelValor}>{mediaTaxaSudorese}</Text>
+                    <Text style={s.painelLabel}>média ml/h</Text>
                   </View>
 
-                  {ambiente && (
-                    <View style={s.infoBox}>
-                      <Text style={s.infoTitulo}>Ambiente</Text>
+                  <View style={s.painelMetric}>
+                    <Text style={s.painelValor}>{mediaPerdaPercentual}%</Text>
+                    <Text style={s.painelLabel}>média perda</Text>
+                  </View>
 
-                      <Text style={s.infoTexto}>
-                        {ambiente.cidade} • {ambiente.temperatura}°C • umidade{" "}
-                        {ambiente.umidade}%
-                      </Text>
+                  <View style={s.painelMetric}>
+                    <Text style={s.painelValor}>{totalRiscosAltosOuCriticos}</Text>
+                    <Text style={s.painelLabel}>risco alto/crítico</Text>
+                  </View>
+                </View>
 
-                      {typeof ambiente.sensacaoTermica === "number" && (
-                        <Text style={s.infoTexto}>
-                          Sensação térmica: {ambiente.sensacaoTermica}°C
-                        </Text>
-                      )}
+                <View style={s.divisor} />
 
-                      {typeof ambiente.vento === "number" && (
-                        <Text style={s.infoTexto}>Vento: {ambiente.vento} km/h</Text>
-                      )}
-                    </View>
-                  )}
+                <Text style={s.subTitulo}>
+                  Tendência real (últimas {longitudinal.amostraAtual} vs anteriores{" "}
+                  {longitudinal.amostraAnterior})
+                </Text>
 
-                  {riscoPrincipal && (
-                    <View style={s.riscoBox}>
+                <View style={s.tendenciaBox}>
+                  <Text style={s.tendenciaItem}>
+                    {iconeTendencia(longitudinal.tendenciaTaxa)}{" "}
+                    {textoTendencia(
+                      longitudinal.tendenciaTaxa,
+                      "Taxa de sudorese",
+                      longitudinal.mediaTaxaAtual,
+                      longitudinal.mediaTaxaAnterior,
+                      " ml/h",
+                    )}
+                  </Text>
+
+                  <Text style={s.tendenciaItem}>
+                    {iconeTendencia(longitudinal.tendenciaPerda)}{" "}
+                    {textoTendencia(
+                      longitudinal.tendenciaPerda,
+                      "Perda hídrica",
+                      longitudinal.mediaPerdaAtual,
+                      longitudinal.mediaPerdaAnterior,
+                      "%",
+                    )}
+                  </Text>
+
+                  <Text style={s.tendenciaItem}>
+                    {iconeTendencia(longitudinal.tendenciaRisco)} Risco alto/crítico:{" "}
+                    {longitudinal.riscosAltosAtual} vs {longitudinal.riscosAltosAnterior}.
+                  </Text>
+                </View>
+
+                <View style={s.divisor} />
+
+                <Text style={s.subTitulo}>Janela temporal</Text>
+                <View style={s.janelasRow}>
+                  <View style={s.janelaCard}>
+                    <Text style={s.janelaTitulo}>7 dias</Text>
+                    <Text style={s.janelaValor}>{janelasTempo.s7} sessões</Text>
+                    <Text style={s.janelaSub}>Perda média: {janelasTempo.perda7}%</Text>
+                  </View>
+
+                  <View style={s.janelaCard}>
+                    <Text style={s.janelaTitulo}>30 dias</Text>
+                    <Text style={s.janelaValor}>{janelasTempo.s30} sessões</Text>
+                    <Text style={s.janelaSub}>Perda média: {janelasTempo.perda30}%</Text>
+                  </View>
+                </View>
+              </View>
+
+              {[...avaliacoesComResultado].reverse().map((avaliacao) => {
+                const resultado = avaliacao.resultado;
+                if (!resultado) return null;
+
+                const ambiente = avaliacao.ambiente;
+                const riscoPrincipal = obterRiscoPrincipal(resultado.riscos);
+                const primeiroAlerta = resultado.alertas[0];
+
+                return (
+                  <View key={avaliacao.id} style={s.card}>
+                    <View style={s.cardTopo}>
+                      <View style={s.cardDataContainer}>
+                        <Text style={s.cardData}>{formatarDataHora(avaliacao.data)}</Text>
+
+                        {avaliacao.preExercicio.modalidade && (
+                          <Text style={s.cardSubInfo}>{avaliacao.preExercicio.modalidade}</Text>
+                        )}
+                      </View>
+
                       <View
                         style={[
-                          s.riscoBadge,
+                          s.badge,
                           {
-                            backgroundColor: CORES_RISCO[riscoPrincipal.nivel],
+                            backgroundColor:
+                              CORES_CLASSIFICACAO[resultado.classificacaoPerda],
                           },
                         ]}
                       >
-                        <Text style={s.riscoBadgeText}>
-                          {LABELS_RISCO[riscoPrincipal.nivel]}
+                        <Text style={s.badgeText}>
+                          {LABELS_CLASSIFICACAO[resultado.classificacaoPerda]}
                         </Text>
-                      </View>
-
-                      <View style={s.riscoConteudo}>
-                        <Text style={s.riscoTitulo}>
-                          Risco principal:{" "}
-                          {LABELS_CATEGORIA_RISCO[riscoPrincipal.categoria]}
-                        </Text>
-
-                        <Text style={s.riscoMensagem}>{riscoPrincipal.mensagem}</Text>
                       </View>
                     </View>
-                  )}
 
-                  {!riscoPrincipal && primeiroAlerta && (
-                    <Text style={s.alerta}>• {primeiroAlerta}</Text>
-                  )}
+                    <View style={s.cardMetrics}>
+                      <View style={s.metric}>
+                        <Text
+                          style={s.metricValor}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                        >
+                          {resultado.taxaSudorese}
+                        </Text>
+                        <Text style={s.metricLabel}>ml/h</Text>
+                      </View>
 
-                  <TouchableOpacity
-                    style={s.btnExportarSessao}
-                    onPress={() => handleExportarSessao(avaliacao)}
-                  >
-                    <Text style={s.btnExportarSessaoText}>Exportar sessão</Text>
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
-          </>
-        )}
+                      <View style={s.metric}>
+                        <Text style={s.metricValor}>{resultado.perdaHidricaPercentual}%</Text>
+                        <Text style={s.metricLabel}>perda</Text>
+                      </View>
+
+                      <View style={s.metric}>
+                        <Text
+                          style={s.metricValor}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                        >
+                          {resultado.reposicaoRecomendada}
+                        </Text>
+                        <Text style={s.metricLabel}>ml repor</Text>
+                      </View>
+                    </View>
+
+                    {ambiente && (
+                      <View style={s.infoBox}>
+                        <Text style={s.infoTitulo}>Ambiente</Text>
+                        <Text style={s.infoTexto}>
+                          {ambiente.cidade} • {ambiente.temperatura}°C • umidade{" "}
+                          {ambiente.umidade}%
+                        </Text>
+
+                        {typeof ambiente.sensacaoTermica === "number" && (
+                          <Text style={s.infoTexto}>
+                            Sensação térmica: {ambiente.sensacaoTermica}°C
+                          </Text>
+                        )}
+
+                        {typeof ambiente.vento === "number" && (
+                          <Text style={s.infoTexto}>Vento: {ambiente.vento} km/h</Text>
+                        )}
+                      </View>
+                    )}
+
+                    {riscoPrincipal && (
+                      <View style={s.riscoBox}>
+                        <View
+                          style={[
+                            s.riscoBadge,
+                            { backgroundColor: CORES_RISCO[riscoPrincipal.nivel] },
+                          ]}
+                        >
+                          <Text style={s.riscoBadgeText}>
+                            {LABELS_RISCO[riscoPrincipal.nivel]}
+                          </Text>
+                        </View>
+
+                        <View style={s.riscoConteudo}>
+                          <Text style={s.riscoTitulo}>
+                            Risco principal:{" "}
+                            {LABELS_CATEGORIA_RISCO[riscoPrincipal.categoria]}
+                          </Text>
+                          <Text style={s.riscoMensagem}>{riscoPrincipal.mensagem}</Text>
+                        </View>
+                      </View>
+                    )}
+
+                    {!riscoPrincipal && primeiroAlerta && (
+                      <Text style={s.alerta}>• {primeiroAlerta}</Text>
+                    )}
+
+                    <TouchableOpacity
+                      style={s.btnExportarSessao}
+                      onPress={() => handleExportarSessao(avaliacao)}
+                    >
+                      <Text style={s.btnExportarSessaoText}>Exportar sessão</Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </>
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  scroll: {
-    padding: spacing.md,
-    paddingBottom: 40,
+  root: { flex: 1, backgroundColor: colors.background },
+  scroll: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  container: {
+    width: "100%",
+    maxWidth: Platform.OS === "web" ? 980 : 560,
+    alignSelf: "center",
   },
   tituloRow: {
     flexDirection: "row",
@@ -519,8 +512,8 @@ const s = StyleSheet.create({
   },
   sectionTitle: {
     color: colors.primary,
-    fontWeight: "700",
-    fontSize: fontSize.lg,
+    fontWeight: "800",
+    fontSize: fontSize.xl,
     flex: 1,
   },
   btnExportar: {
@@ -534,34 +527,40 @@ const s = StyleSheet.create({
     fontWeight: "700",
     fontSize: fontSize.sm,
   },
-  mensagemExportacao: {
-    color: colors.primary,
+  feedbackBox: {
+    backgroundColor: "#EAF7F1",
+    borderWidth: 1,
+    borderColor: "#BEE8D0",
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  feedbackText: {
+    color: "#217A47",
     fontSize: fontSize.sm,
     fontWeight: "700",
-    marginBottom: spacing.md,
   },
   vazio: {
     alignItems: "center",
     marginTop: spacing.xl,
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
   },
-  vazioTexto: {
-    color: "#666",
-    fontSize: fontSize.md,
-  },
+  vazioTexto: { color: "#666", fontSize: fontSize.md },
   painel: {
     backgroundColor: colors.white,
     borderRadius: radius.lg,
     padding: spacing.md,
     marginBottom: spacing.md,
-    elevation: 3,
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
+    borderWidth: 1,
+    borderColor: "#F1F1F1",
   },
   painelTitulo: {
     color: colors.text,
     fontSize: fontSize.md,
-    fontWeight: "700",
+    fontWeight: "800",
     marginBottom: spacing.sm,
   },
   painelGrid: {
@@ -571,20 +570,22 @@ const s = StyleSheet.create({
   },
   painelMetric: {
     width: "48%",
-    backgroundColor: colors.background,
+    backgroundColor: "#FAFAFA",
     borderRadius: radius.md,
     padding: spacing.sm,
     alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#F0F0F0",
   },
   painelValor: {
     color: colors.primary,
     fontSize: fontSize.xl,
-    fontWeight: "700",
+    fontWeight: "800",
   },
   painelLabel: {
-    color: "#555",
+    color: "#666",
     fontSize: fontSize.xs,
-    fontWeight: "600",
+    fontWeight: "700",
     textAlign: "center",
     marginTop: spacing.xs,
   },
@@ -639,10 +640,8 @@ const s = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.md,
     marginBottom: spacing.md,
-    elevation: 3,
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
+    borderWidth: 1,
+    borderColor: "#F1F1F1",
   },
   cardTopo: {
     flexDirection: "row",
@@ -651,12 +650,10 @@ const s = StyleSheet.create({
     marginBottom: spacing.sm,
     gap: spacing.sm,
   },
-  cardDataContainer: {
-    flex: 1,
-  },
+  cardDataContainer: { flex: 1, minWidth: 0 },
   cardData: {
     fontSize: fontSize.md,
-    fontWeight: "700",
+    fontWeight: "800",
     color: colors.text,
   },
   cardSubInfo: {
@@ -668,10 +665,11 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
+    maxWidth: "45%",
   },
   badgeText: {
     color: "#fff",
-    fontWeight: "700",
+    fontWeight: "800",
     fontSize: fontSize.xs,
   },
   cardMetrics: {
@@ -685,28 +683,32 @@ const s = StyleSheet.create({
   metric: {
     alignItems: "center",
     flex: 1,
+    minWidth: 0,
   },
   metricValor: {
     fontSize: fontSize.lg,
-    fontWeight: "700",
+    fontWeight: "800",
     color: colors.primary,
+    maxWidth: "100%",
   },
   metricLabel: {
     fontSize: fontSize.xs,
-    color: "#555",
-    fontWeight: "600",
+    color: "#666",
+    fontWeight: "700",
     marginTop: 2,
   },
   infoBox: {
-    backgroundColor: colors.background,
+    backgroundColor: "#FAFAFA",
     borderRadius: radius.md,
     padding: spacing.sm,
     marginTop: spacing.sm,
+    borderWidth: 1,
+    borderColor: "#F0F0F0",
   },
   infoTitulo: {
     color: colors.text,
     fontSize: fontSize.sm,
-    fontWeight: "700",
+    fontWeight: "800",
     marginBottom: spacing.xs,
   },
   infoTexto: {
@@ -722,6 +724,8 @@ const s = StyleSheet.create({
     padding: spacing.sm,
     marginTop: spacing.sm,
     gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: "#FFE0D7",
   },
   riscoBadge: {
     borderRadius: radius.sm,
@@ -730,22 +734,20 @@ const s = StyleSheet.create({
   },
   riscoBadgeText: {
     color: "#fff",
-    fontWeight: "700",
+    fontWeight: "800",
     fontSize: fontSize.xs,
   },
-  riscoConteudo: {
-    flex: 1,
-  },
+  riscoConteudo: { flex: 1 },
   riscoTitulo: {
     color: colors.text,
     fontSize: fontSize.sm,
-    fontWeight: "700",
+    fontWeight: "800",
     marginBottom: spacing.xs,
   },
   riscoMensagem: {
     color: "#555",
     fontSize: fontSize.xs,
-    lineHeight: 16,
+    lineHeight: 17,
   },
   btnExportarSessao: {
     alignSelf: "flex-start",
@@ -760,11 +762,12 @@ const s = StyleSheet.create({
   btnExportarSessaoText: {
     color: colors.primary,
     fontSize: fontSize.sm,
-    fontWeight: "700",
+    fontWeight: "800",
   },
   alerta: {
     marginTop: spacing.sm,
     fontSize: fontSize.xs,
     color: "#FF7043",
+    fontWeight: "700",
   },
 });

@@ -6,9 +6,11 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
+  Platform,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RootStackParamList } from "../navigation";
 import Header from "../components/Header";
 import CheckItem from "../components/CheckItem";
@@ -25,19 +27,17 @@ const SINTOMAS_POS = [
 ];
 
 export default function DadosPosExercicio({ navigation, route }: Props) {
+  const insets = useSafeAreaInsets();
+
   const [massaPos, setMassaPos] = useState("");
   const [volumeIngerido, setVolumeIngerido] = useState("");
   const [duracao, setDuracao] = useState("");
-  const [sintomasSelecionados, setSintomasSelecionados] = useState<string[]>(
-    [],
-  );
+  const [sintomasSelecionados, setSintomasSelecionados] = useState<string[]>([]);
   const [roupaEncharcada, setRoupaEncharcada] = useState(false);
 
   const toggleSintoma = (sintoma: string) => {
     setSintomasSelecionados((prev) =>
-      prev.includes(sintoma)
-        ? prev.filter((s) => s !== sintoma)
-        : [...prev, sintoma],
+      prev.includes(sintoma) ? prev.filter((s) => s !== sintoma) : [...prev, sintoma],
     );
   };
 
@@ -50,80 +50,97 @@ export default function DadosPosExercicio({ navigation, route }: Props) {
         massaCorporal: parseFloat(massaPos),
         volumeIngerido: parseFloat(volumeIngerido),
         duracaoExercicio: parseFloat(duracao),
+        sintomas: sintomasSelecionados,
+        roupaEncharcada,
       },
     });
   }
 
+  const podeAvancar = Boolean(massaPos && volumeIngerido && duracao);
+
   return (
     <View style={s.root}>
       <Header titulo="DeltaH" />
-      <ScrollView contentContainerStyle={s.scroll}>
-        <Text style={s.sectionTitle}>• Dados Pós-Exercício.</Text>
 
-        <LinearGradient
-          colors={["#8B0000", "#C8000A", "#D63031"]}
-          locations={[0, 0.3, 1]}
-          style={s.card}
-        >
-          <Text style={s.label}>Massa corporal pós-exercício (kg) *</Text>
-          <TextInput
-            style={s.input}
-            placeholder="ex: 74,5kg"
-            placeholderTextColor="#999"
-            keyboardType="numeric"
-            value={massaPos}
-            onChangeText={(t) => setMassaPos(t.replace(",", "."))}
-          />
-
-          <Text style={s.label}>
-            Volume de fluidos ingeridos durante o treino (ml) *
+      <ScrollView
+        contentContainerStyle={[s.scroll, { paddingBottom: Math.max(insets.bottom, 16) + 90 }]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={s.container}>
+          <Text style={s.sectionTitle}>Dados Pós-Exercício</Text>
+          <Text style={s.sectionSubtitle}>
+            Informe os dados ao final da sessão para calcular o resultado.
           </Text>
-          <TextInput
-            style={s.input}
-            placeholder="ex: 500"
-            placeholderTextColor="#999"
-            keyboardType="numeric"
-            value={volumeIngerido}
-            onChangeText={setVolumeIngerido}
-          />
 
-          <Text style={s.label}>Duração do exercício (minutos) *</Text>
-          <TextInput
-            style={s.input}
-            placeholder="ex: 60"
-            placeholderTextColor="#999"
-            keyboardType="numeric"
-            value={duracao}
-            onChangeText={setDuracao}
-          />
+          <LinearGradient
+            colors={["#8B0000", "#C8000A", "#D63031"]}
+            locations={[0, 0.35, 1]}
+            style={s.card}
+          >
+            <Text style={s.label}>Massa corporal pós-exercício (kg) *</Text>
+            <TextInput
+              style={s.input}
+              placeholder="Ex.: 74,5"
+              placeholderTextColor="#888"
+              keyboardType="numeric"
+              value={massaPos}
+              onChangeText={(t) => setMassaPos(t.replace(",", "."))}
+            />
 
-          <CheckItem
-            label="Roupa muito encharcada ou troca de vestimenta durante o treino?"
-            checked={roupaEncharcada}
-            onPress={() => setRoupaEncharcada(!roupaEncharcada)}
-            textColor={colors.white}
-          />
+            <Text style={s.label}>Volume ingerido durante treino (ml) *</Text>
+            <TextInput
+              style={s.input}
+              placeholder="Ex.: 500"
+              placeholderTextColor="#888"
+              keyboardType="numeric"
+              value={volumeIngerido}
+              onChangeText={setVolumeIngerido}
+            />
 
-          <Text style={s.label}>• Sintomas pós-exercício</Text>
-          {SINTOMAS_POS.map((sintoma) => (
+            <Text style={s.label}>Duração do exercício (min) *</Text>
+            <TextInput
+              style={s.input}
+              placeholder="Ex.: 60"
+              placeholderTextColor="#888"
+              keyboardType="numeric"
+              value={duracao}
+              onChangeText={setDuracao}
+            />
+
             <CheckItem
-              key={sintoma}
-              label={sintoma}
-              checked={sintomasSelecionados.includes(sintoma)}
-              onPress={() => toggleSintoma(sintoma)}
+              label="Roupa muito encharcada ou troca de vestimenta durante o treino?"
+              checked={roupaEncharcada}
+              onPress={() => setRoupaEncharcada(!roupaEncharcada)}
               textColor={colors.white}
             />
-          ))}
 
-          <View style={s.botoes}>
-            <TouchableOpacity onPress={() => navigation.goBack()}>
-              <Text style={s.btnVoltar}>&lt;&lt; Voltar</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={handleAvancar}>
-              <Text style={s.btnAvancar}>Avançar &gt;&gt;</Text>
-            </TouchableOpacity>
-          </View>
-        </LinearGradient>
+            <Text style={s.label}>Sintomas pós-exercício</Text>
+            {SINTOMAS_POS.map((sintoma) => (
+              <CheckItem
+                key={sintoma}
+                label={sintoma}
+                checked={sintomasSelecionados.includes(sintoma)}
+                onPress={() => toggleSintoma(sintoma)}
+                textColor={colors.white}
+              />
+            ))}
+
+            <View style={s.botoes}>
+              <TouchableOpacity style={s.btnSecundario} onPress={() => navigation.goBack()}>
+                <Text style={s.btnSecundarioText}>&lt;&lt; Voltar</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[s.btnPrimario, !podeAvancar && s.btnPrimarioDisabled]}
+                onPress={handleAvancar}
+                disabled={!podeAvancar}
+              >
+                <Text style={s.btnPrimarioText}>Avançar &gt;&gt;</Text>
+              </TouchableOpacity>
+            </View>
+          </LinearGradient>
+        </View>
       </ScrollView>
     </View>
   );
@@ -131,23 +148,31 @@ export default function DadosPosExercicio({ navigation, route }: Props) {
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.md, paddingBottom: 40 },
+  scroll: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  container: {
+    width: "100%",
+    maxWidth: Platform.OS === "web" ? 980 : 560,
+    alignSelf: "center",
+  },
   sectionTitle: {
     color: colors.primary,
-    fontWeight: "700",
-    fontSize: fontSize.lg,
-    marginBottom: spacing.sm,
-    marginLeft: spacing.xs,
+    fontWeight: "800",
+    fontSize: fontSize.xl,
+    marginBottom: spacing.xs,
+  },
+  sectionSubtitle: {
+    color: "#6B6B6B",
+    fontSize: fontSize.sm,
+    marginBottom: spacing.md,
   },
   card: {
+    width: "100%",
     borderRadius: radius.lg,
     padding: spacing.md,
-    paddingBottom: spacing.xl,
-    elevation: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 5,
+    paddingBottom: spacing.lg,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+    overflow: "hidden",
   },
   label: {
     color: colors.white,
@@ -159,7 +184,8 @@ const s = StyleSheet.create({
   input: {
     backgroundColor: colors.white,
     borderRadius: radius.sm,
-    padding: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: Platform.OS === "ios" ? 12 : 10,
     fontSize: fontSize.md,
     color: colors.text,
     marginBottom: spacing.xs,
@@ -167,16 +193,40 @@ const s = StyleSheet.create({
   botoes: {
     flexDirection: "row",
     justifyContent: "space-between",
+    gap: spacing.sm,
     marginTop: spacing.lg,
   },
-  btnVoltar: {
+  btnSecundario: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.65)",
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    alignItems: "center",
+  },
+  btnSecundarioText: {
     color: colors.white,
     fontWeight: "700",
     fontSize: fontSize.md,
   },
-  btnAvancar: {
+  btnPrimario: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.85)",
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    backgroundColor: "rgba(255,255,255,0.2)",
+    alignItems: "center",
+  },
+  btnPrimarioDisabled: {
+    opacity: 0.45,
+  },
+  btnPrimarioText: {
     color: colors.white,
-    fontWeight: "700",
+    fontWeight: "800",
     fontSize: fontSize.md,
   },
 });

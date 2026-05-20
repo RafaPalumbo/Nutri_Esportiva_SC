@@ -5,8 +5,10 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
+  Platform,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Header from "../components/Header";
 import { colors, fontSize, radius, spacing } from "../theme";
 import { calcularResultado } from "../utils/calculos";
@@ -29,12 +31,13 @@ const LABELS_CLASSIFICACAO: Record<ClassificacaoPerda, string> = {
 };
 
 export default function Resultado({ navigation, route }: any) {
+  const insets = useSafeAreaInsets();
   const { preExercicio, posExercicio, ambiente } = route.params;
   const { usuario } = useAuth();
 
   const resultado = useMemo(
     () => calcularResultado(preExercicio, posExercicio),
-    [preExercicio, posExercicio]
+    [preExercicio, posExercicio],
   );
 
   useEffect(() => {
@@ -65,164 +68,170 @@ export default function Resultado({ navigation, route }: any) {
     <View style={s.root}>
       <Header titulo="DeltaH" />
 
-      <ScrollView contentContainerStyle={s.scroll}>
-        <Text style={s.sectionTitle}>• Resultado da Avaliação.</Text>
+      <ScrollView
+        contentContainerStyle={[
+          s.scroll,
+          { paddingBottom: Math.max(insets.bottom, 16) + 90 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={s.container}>
+          <Text style={s.sectionTitle}>Resultado da Avaliação</Text>
+          <Text style={s.sectionSubtitle}>
+            Resumo da sessão e recomendações práticas de hidratação.
+          </Text>
 
-        <LinearGradient
-          colors={["#8B0000", "#C8000A", "#D63031"]}
-          locations={[0, 0.3, 1]}
-          style={s.card}
-        >
-          <View style={s.metricRow}>
-            <Text style={s.metricLabel}>Taxa de Sudorese</Text>
-            <Text style={s.metricValor}>{resultado.taxaSudorese} ml/h</Text>
-          </View>
-
-          <View style={s.metricRow}>
-            <Text style={s.metricLabel}>Perda de Massa</Text>
-            <Text style={s.metricValor}>{resultado.perdaHidricaPercentual}%</Text>
-          </View>
-
-          {typeof resultado.perdaHidricaAjustada === "number" && (
+          <LinearGradient
+            colors={["#8B0000", "#C8000A", "#D63031"]}
+            locations={[0, 0.35, 1]}
+            style={s.card}
+          >
             <View style={s.metricRow}>
-              <Text style={s.metricLabel}>Perda Ajustada</Text>
-              <Text style={s.metricValor}>{resultado.perdaHidricaAjustada} L</Text>
-            </View>
-          )}
-
-          <View style={s.metricRow}>
-            <Text style={s.metricLabel}>Classificação</Text>
-
-            <View
-              style={[
-                s.badge,
-                {
-                  backgroundColor:
-                    CORES_CLASSIFICACAO[resultado.classificacaoPerda],
-                },
-              ]}
-            >
-              <Text style={s.badgeText}>
-                {LABELS_CLASSIFICACAO[resultado.classificacaoPerda]}
+              <Text style={s.metricLabel}>Taxa de sudorese</Text>
+              <Text style={s.metricValor} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                {resultado.taxaSudorese} ml/h
               </Text>
             </View>
-          </View>
 
-          <View style={s.metricRow}>
-            <Text style={s.metricLabel}>Balanço Hídrico</Text>
-            <Text style={s.metricValor}>
-              {resultado.balanco > 0 ? "+" : ""}
-              {resultado.balanco} ml
-            </Text>
-          </View>
-
-          <View style={[s.metricRow, s.destaque]}>
-            <Text style={s.metricLabel}>Repor ainda</Text>
-            <Text style={s.metricValorDestaque}>
-              {resultado.reposicaoRecomendada} ml
-            </Text>
-          </View>
-
-          {recomendacao && (
-            <View style={s.recomendacaoContainer}>
-              <Text style={s.boxTitulo}>Recomendação prática</Text>
-
-              <Text style={s.boxTexto}>
-                Meta sugerida: {recomendacao.ingestaoAlvoMinMlHora}–
-                {recomendacao.ingestaoAlvoMaxMlHora} ml/h
-              </Text>
-
-              <Text style={s.boxTexto}>
-                Fracionamento: {recomendacao.volumePorIntervaloMin}–
-                {recomendacao.volumePorIntervaloMax} ml a cada{" "}
-                {recomendacao.intervaloMinutos} min
+            <View style={s.metricRow}>
+              <Text style={s.metricLabel}>Perda de massa</Text>
+              <Text style={s.metricValor} numberOfLines={1}>
+                {resultado.perdaHidricaPercentual}%
               </Text>
             </View>
-          )}
 
-          {ambiente && (
-            <View style={s.ambienteContainer}>
-              <Text style={s.boxTitulo}>Ambiente da sessão</Text>
+            {typeof resultado.perdaHidricaAjustada === "number" && (
+              <View style={s.metricRow}>
+                <Text style={s.metricLabel}>Perda ajustada</Text>
+                <Text style={s.metricValor} numberOfLines={1}>
+                  {resultado.perdaHidricaAjustada} L
+                </Text>
+              </View>
+            )}
 
-              <Text style={s.boxTexto}>
-                • {ambiente.cidade}: {ambiente.temperatura}°C, umidade{" "}
-                {ambiente.umidade}%
+            <View style={s.metricRow}>
+              <Text style={s.metricLabel}>Classificação</Text>
+              <View
+                style={[
+                  s.badge,
+                  {
+                    backgroundColor: CORES_CLASSIFICACAO[resultado.classificacaoPerda],
+                  },
+                ]}
+              >
+                <Text style={s.badgeText}>
+                  {LABELS_CLASSIFICACAO[resultado.classificacaoPerda]}
+                </Text>
+              </View>
+            </View>
+
+            <View style={s.metricRow}>
+              <Text style={s.metricLabel}>Balanço hídrico</Text>
+              <Text style={s.metricValor} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                {resultado.balanco > 0 ? "+" : ""}
+                {resultado.balanco} ml
               </Text>
+            </View>
 
-              {typeof ambiente.sensacaoTermica === "number" && (
+            <View style={[s.metricRow, s.destaque]}>
+              <Text style={s.metricLabel}>Reposição recomendada</Text>
+              <Text
+                style={s.metricValorDestaque}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {resultado.reposicaoRecomendada} ml
+              </Text>
+            </View>
+
+            {recomendacao && (
+              <View style={s.box}>
+                <Text style={s.boxTitulo}>Recomendação prática</Text>
                 <Text style={s.boxTexto}>
-                  • Sensação térmica: {ambiente.sensacaoTermica}°C
+                  Meta sugerida: {recomendacao.ingestaoAlvoMinMlHora}–
+                  {recomendacao.ingestaoAlvoMaxMlHora} ml/h
                 </Text>
-              )}
-
-              {typeof ambiente.vento === "number" && (
-                <Text style={s.boxTexto}>• Vento: {ambiente.vento} km/h</Text>
-              )}
-
-              {ambiente.exposicaoSolar && (
                 <Text style={s.boxTexto}>
-                  • Exposição solar: {ambiente.exposicaoSolar}
+                  Fracionamento: {recomendacao.volumePorIntervaloMin}–
+                  {recomendacao.volumePorIntervaloMax} ml a cada{" "}
+                  {recomendacao.intervaloMinutos} min
                 </Text>
-              )}
-            </View>
-          )}
+              </View>
+            )}
 
-          {resultado.alertas.length > 0 && (
-            <View style={s.alertasContainer}>
-              <Text style={s.boxTitulo}>Alertas</Text>
-
-              {resultado.alertas.map((alerta, i) => (
-                <Text key={i} style={s.boxTexto}>
-                  • {alerta}
+            {ambiente && (
+              <View style={s.box}>
+                <Text style={s.boxTitulo}>Ambiente da sessão</Text>
+                <Text style={s.boxTexto}>
+                  • {ambiente.cidade}: {ambiente.temperatura}°C, umidade {ambiente.umidade}%
                 </Text>
-              ))}
+                {typeof ambiente.sensacaoTermica === "number" && (
+                  <Text style={s.boxTexto}>• Sensação térmica: {ambiente.sensacaoTermica}°C</Text>
+                )}
+                {typeof ambiente.vento === "number" && (
+                  <Text style={s.boxTexto}>• Vento: {ambiente.vento} km/h</Text>
+                )}
+                {ambiente.exposicaoSolar && (
+                  <Text style={s.boxTexto}>• Exposição solar: {ambiente.exposicaoSolar}</Text>
+                )}
+              </View>
+            )}
+
+            {resultado.alertas.length > 0 && (
+              <View style={s.box}>
+                <Text style={s.boxTitulo}>Alertas</Text>
+                {resultado.alertas.map((alerta: string, i: number) => (
+                  <Text key={i} style={s.boxTexto}>
+                    • {alerta}
+                  </Text>
+                ))}
+              </View>
+            )}
+
+            <View style={s.botoes}>
+              <TouchableOpacity style={s.btnSecundario} onPress={() => navigation.popToTop()}>
+                <Text style={s.btnSecundarioText}>Nova Avaliação</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={s.btnPrimario} onPress={irParaHistorico}>
+                <Text style={s.btnPrimarioText}>Ver Histórico</Text>
+              </TouchableOpacity>
             </View>
-          )}
-
-          <View style={s.botoes}>
-            <TouchableOpacity onPress={() => navigation.popToTop()}>
-              <Text style={s.btn}>Nova Avaliação</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity onPress={irParaHistorico}>
-              <Text style={s.btn}>Ver Histórico</Text>
-            </TouchableOpacity>
-          </View>
-        </LinearGradient>
+          </LinearGradient>
+        </View>
       </ScrollView>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  scroll: {
-    padding: spacing.md,
-    paddingBottom: 40,
+  root: { flex: 1, backgroundColor: colors.background },
+  scroll: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  container: {
     width: "100%",
-    maxWidth: 960,
+    maxWidth: Platform.OS === "web" ? 980 : 560,
     alignSelf: "center",
   },
   sectionTitle: {
     color: colors.primary,
-    fontWeight: "700",
-    fontSize: fontSize.lg,
-    marginBottom: spacing.sm,
-    marginLeft: spacing.xs,
+    fontWeight: "800",
+    fontSize: fontSize.xl,
+    marginBottom: spacing.xs,
+  },
+  sectionSubtitle: {
+    color: "#6B6B6B",
+    fontSize: fontSize.sm,
+    marginBottom: spacing.md,
   },
   card: {
+    width: "100%",
     borderRadius: radius.lg,
     padding: spacing.md,
-    paddingBottom: spacing.xl,
-    elevation: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.22,
-    shadowRadius: 8,
-    width: "100%",
+    paddingBottom: spacing.lg,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+    overflow: "hidden",
   },
   metricRow: {
     flexDirection: "row",
@@ -234,14 +243,16 @@ const s = StyleSheet.create({
     gap: spacing.sm,
   },
   metricLabel: {
-    color: "rgba(255,255,255,0.85)",
+    color: "rgba(255,255,255,0.9)",
     fontSize: fontSize.md,
     flex: 1,
+    fontWeight: "700",
   },
   metricValor: {
+    maxWidth: "52%",
     color: colors.white,
-    fontSize: fontSize.md,
-    fontWeight: "700",
+    fontSize: fontSize.lg,
+    fontWeight: "800",
     textAlign: "right",
   },
   destaque: {
@@ -249,70 +260,77 @@ const s = StyleSheet.create({
     marginTop: spacing.xs,
   },
   metricValorDestaque: {
+    maxWidth: "58%",
     color: colors.white,
-    fontSize: fontSize.xl,
-    fontWeight: "700",
+    fontSize: 46,
+    fontWeight: "800",
     textAlign: "right",
   },
   badge: {
     borderRadius: radius.sm,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
+    maxWidth: "48%",
   },
   badgeText: {
     color: "#fff",
-    fontWeight: "700",
+    fontWeight: "800",
     fontSize: fontSize.sm,
   },
-  recomendacaoContainer: {
-    backgroundColor: "rgba(255,255,255,0.22)",
-    borderRadius: radius.md,
-    padding: spacing.md,
+  box: {
     marginTop: spacing.md,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderRadius: radius.md,
+    padding: spacing.sm,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.22)",
-  },
-  ambienteContainer: {
-    backgroundColor: "rgba(255,255,255,0.18)",
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginTop: spacing.md,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.16)",
-  },
-  alertasContainer: {
-    backgroundColor: "rgba(0,0,0,0.2)",
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginTop: spacing.md,
+    borderColor: "rgba(255,255,255,0.2)",
   },
   boxTitulo: {
     color: colors.white,
-    fontWeight: "700",
-    fontSize: fontSize.md,
+    fontWeight: "800",
     marginBottom: spacing.xs,
+    fontSize: fontSize.md,
   },
   boxTexto: {
-    color: "rgba(255,255,255,0.9)",
-    fontSize: fontSize.sm,
-    marginBottom: spacing.xs,
-    lineHeight: 18,
+    color: "rgba(255,255,255,0.96)",
+    fontSize: fontSize.md,
+    lineHeight: 24,
+    marginBottom: 2,
   },
   botoes: {
-    alignItems: "center",
-    marginTop: spacing.lg,
+    flexDirection: "row",
     gap: spacing.sm,
+    justifyContent: "space-between",
+    marginTop: spacing.lg,
   },
-  btn: {
+  btnSecundario: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.7)",
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    alignItems: "center",
+  },
+  btnSecundarioText: {
     color: colors.white,
     fontWeight: "700",
     fontSize: fontSize.md,
-    borderWidth: 2,
-    borderColor: colors.white,
+  },
+  btnPrimario: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.9)",
     borderRadius: radius.md,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm,
-    textAlign: "center",
-    minWidth: 150,
+    backgroundColor: "rgba(255,255,255,0.24)",
+    alignItems: "center",
+  },
+  btnPrimarioText: {
+    color: colors.white,
+    fontWeight: "800",
+    fontSize: fontSize.md,
   },
 });
