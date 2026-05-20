@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -13,11 +13,21 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../context/AuthContext";
 import { inserirUsuarioLocal } from "../database";
 import { colors, fontSize, radius, spacing } from "../theme";
+import { authMode } from "../lib/supabase";
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { RootStackParamList } from "../navigation";
+
+type Props = NativeStackScreenProps<RootStackParamList, "Cadastro">;
 
 const INPUT_PLACEHOLDER = "#8A8580";
 
-export default function Cadastro({ navigation }: any) {
-  const { login } = useAuth();
+export default function Cadastro({ navigation }: Props) {
+  const { login, cadastrarComSenha } = useAuth();
+
+  const emailRef = useRef<TextInput>(null);
+  const senhaRef = useRef<TextInput>(null);
+  const confirmarSenhaRef = useRef<TextInput>(null);
+
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -29,6 +39,8 @@ export default function Cadastro({ navigation }: any) {
   const [erro, setErro] = useState("");
 
   async function handleCadastro() {
+    if (carregando) return;
+
     if (!nome || !email || !senha || !confirmarSenha) {
       setErro("Preencha todos os campos.");
       return;
@@ -48,6 +60,28 @@ export default function Cadastro({ navigation }: any) {
     setErro("");
 
     try {
+      if (authMode === "supabase") {
+        const { erro: erroSupabase } = await cadastrarComSenha({
+          nome,
+          email,
+          senha,
+          perfil,
+        });
+
+        if (erroSupabase) {
+          setErro(erroSupabase);
+          return;
+        }
+
+        // Sucesso no cadastro Supabase:
+        // redireciona para login e mostra aviso de confirmação de e-mail
+        navigation.replace("Login", {
+          emailConfirmacaoPendente: true,
+        });
+        return;
+      }
+
+      // fallback local (modo legado)
       const usuario = {
         id: Date.now().toString(),
         nome: nome.trim(),
@@ -89,7 +123,10 @@ export default function Cadastro({ navigation }: any) {
       <View style={s.decorCircleTop} />
       <View style={s.decorCircleBottom} />
 
-      <ScrollView contentContainerStyle={s.scroll}>
+      <ScrollView
+        contentContainerStyle={s.scroll}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={s.container}>
           <Image
             source={require("../../assets/logo.png")}
@@ -107,9 +144,13 @@ export default function Cadastro({ navigation }: any) {
             value={nome}
             onChangeText={setNome}
             autoCapitalize="words"
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => emailRef.current?.focus()}
           />
 
           <TextInput
+            ref={emailRef}
             style={s.input}
             placeholder="Email"
             placeholderTextColor={INPUT_PLACEHOLDER}
@@ -117,24 +158,34 @@ export default function Cadastro({ navigation }: any) {
             onChangeText={setEmail}
             keyboardType="email-address"
             autoCapitalize="none"
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => senhaRef.current?.focus()}
           />
 
           <TextInput
+            ref={senhaRef}
             style={s.input}
             placeholder="Senha"
             placeholderTextColor={INPUT_PLACEHOLDER}
             value={senha}
             onChangeText={setSenha}
             secureTextEntry
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => confirmarSenhaRef.current?.focus()}
           />
 
           <TextInput
+            ref={confirmarSenhaRef}
             style={s.input}
             placeholder="Confirmar senha"
             placeholderTextColor={INPUT_PLACEHOLDER}
             value={confirmarSenha}
             onChangeText={setConfirmarSenha}
             secureTextEntry
+            returnKeyType="send"
+            onSubmitEditing={handleCadastro}
           />
 
           <Text style={s.perfilLabel}>Perfil</Text>
@@ -270,38 +321,40 @@ const s = StyleSheet.create({
     borderColor: "#E6DDD5",
   },
   perfilLabel: {
-    alignSelf: "flex-start",
+    width: "100%",
     fontSize: fontSize.sm,
-    fontWeight: "700",
-    color: colors.text,
+    color: "#8A8580",
+    marginTop: spacing.xs,
     marginBottom: spacing.xs,
+    fontWeight: "600",
   },
   perfilRow: {
+    width: "100%",
     flexDirection: "row",
     gap: spacing.sm,
-    width: "100%",
     marginBottom: spacing.sm,
   },
   perfilBtn: {
     flex: 1,
-    padding: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: "#E6DDD5",
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
     alignItems: "center",
-    backgroundColor: colors.white,
+    backgroundColor: "#F7F3EE",
   },
   perfilBtnActive: {
+    backgroundColor: "#FCECEC",
     borderColor: colors.primary,
-    backgroundColor: "#FBE9EA",
   },
   perfilBtnText: {
+    color: "#6D6761",
+    fontWeight: "600",
     fontSize: fontSize.sm,
-    color: "#666",
-    fontWeight: "700",
   },
   perfilBtnTextActive: {
     color: colors.primary,
+    fontWeight: "700",
   },
   erro: {
     color: colors.primary,

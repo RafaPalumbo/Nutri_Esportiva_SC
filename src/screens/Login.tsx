@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -14,19 +14,35 @@ import { autenticarUsuarioLocal } from "../database";
 import { colors, fontSize, radius, spacing } from "../theme";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../navigation";
+import { authMode } from "../lib/supabase";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Login">;
 
 const INPUT_PLACEHOLDER = "#8A8580";
+const MSG_CONFIRMACAO_EMAIL = "Confirme seu email antes de realizar o login";
 
-export default function Login({ navigation }: Props) {
-  const { login } = useAuth();
+export default function Login({ navigation, route }: Props) {
+  const { login, loginComSenha } = useAuth();
+  const senhaRef = useRef<TextInput>(null);
+
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
+  const [mensagemInfo, setMensagemInfo] = useState("");
+
+  useEffect(() => {
+    if (route.params?.emailConfirmacaoPendente) {
+      setMensagemInfo(MSG_CONFIRMACAO_EMAIL);
+
+      // limpa o param para não reaparecer
+      navigation.setParams({ emailConfirmacaoPendente: undefined });
+    }
+  }, [navigation, route.params?.emailConfirmacaoPendente]);
 
   async function handleLogin() {
+    if (carregando) return;
+
     if (!email || !senha) {
       setErro("Preencha todos os campos.");
       return;
@@ -34,8 +50,20 @@ export default function Login({ navigation }: Props) {
 
     setCarregando(true);
     setErro("");
+    setMensagemInfo("");
 
     try {
+      if (authMode === "supabase") {
+        const { erro: erroSupabase } = await loginComSenha(email, senha);
+
+        if (erroSupabase) {
+          setErro("Email ou senha incorretos.");
+        }
+
+        return;
+      }
+
+      // fallback local (modo legado)
       let usuario = null;
 
       if (email === "admin@deltah.com" && senha === "123456") {
@@ -94,6 +122,8 @@ export default function Login({ navigation }: Props) {
         <Text style={s.titulo}>DeltaH</Text>
         <Text style={s.subtitulo}>Hidratação Esportiva</Text>
 
+        {mensagemInfo ? <Text style={s.info}>{mensagemInfo}</Text> : null}
+
         <TextInput
           style={s.input}
           placeholder="Email"
@@ -102,15 +132,21 @@ export default function Login({ navigation }: Props) {
           onChangeText={setEmail}
           keyboardType="email-address"
           autoCapitalize="none"
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => senhaRef.current?.focus()}
         />
 
         <TextInput
+          ref={senhaRef}
           style={s.input}
           placeholder="Senha"
           placeholderTextColor={INPUT_PLACEHOLDER}
           value={senha}
           onChangeText={setSenha}
           secureTextEntry
+          returnKeyType="send"
+          onSubmitEditing={handleLogin}
         />
 
         {erro ? <Text style={s.erro}>{erro}</Text> : null}
@@ -193,7 +229,20 @@ const s = StyleSheet.create({
   subtitulo: {
     fontSize: fontSize.sm,
     color: "#8A8580",
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  info: {
+    width: "100%",
+    backgroundColor: "#FFF4E5",
+    borderWidth: 1,
+    borderColor: "#FFD8A8",
+    color: "#8A5A00",
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
+    fontSize: fontSize.sm,
+    fontWeight: "600",
   },
   input: {
     width: "100%",
