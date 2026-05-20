@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import {
   View,
@@ -6,32 +6,186 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  Alert,
+  Platform,
+  Share,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../context/AuthContext";
 import { colors, fontSize, radius, spacing } from "../theme";
+import { listarAvaliacoesPorAtleta } from "../database";
+import { authMode, supabase } from "../lib/supabase";
 
 export default function Conta() {
   const { usuario, logout } = useAuth();
   const navigation = useNavigation<any>();
+  const [processando, setProcessando] = useState(false);
+
+  const iniciais = useMemo(
+    () => usuario?.nome?.charAt(0).toUpperCase() ?? "?",
+    [usuario?.nome],
+  );
+
+  async function exportarMeusDados() {
+    if (!usuario) return;
+
+    try {
+      const avaliacoes = listarAvaliacoesPorAtleta(usuario.id);
+
+      const payload = {
+        usuario: {
+          id: usuario.id,
+          nome: usuario.nome,
+          email: usuario.email,
+          perfil: usuario.perfil,
+        },
+        exportadoEm: new Date().toISOString(),
+        avaliacoes,
+      };
+
+      const conteudo = JSON.stringify(payload, null, 2);
+
+      await Share.share({
+        title: "meus_dados_deltah.json",
+        message:
+          Platform.OS === "ios"
+            ? conteudo
+            : `meus_dados_deltah.json\n\n${conteudo}`,
+      });
+    } catch (e) {
+      console.error("[LGPD] Falha ao exportar dados:", e);
+      Alert.alert("Erro", "Não foi possível exportar seus dados agora.");
+    }
+  }
+
+  function confirmarExclusaoConta() {
+    if (processando) return;
+
+    if (Platform.OS === "web") {
+      const ok1 = window.confirm(
+        "Essa ação é irreversível. Deseja realmente excluir sua conta e seus dados?",
+      );
+      if (!ok1) return;
+
+      const ok2 = window.confirm(
+        "Confirmação final: todos os dados serão removidos permanentemente. Continuar?",
+      );
+      if (!ok2) return;
+
+      excluirConta();
+      return;
+    }
+
+    Alert.alert(
+      "Excluir conta",
+      "Essa ação é irreversível. Deseja realmente excluir sua conta e seus dados?",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Excluir",
+          style: "destructive",
+          onPress: confirmarExclusaoFinal,
+        },
+      ],
+    );
+  }
+
+  function confirmarExclusaoFinal() {
+    Alert.alert(
+      "Confirmação final",
+      "Tem certeza absoluta? Todos os dados relacionados à conta serão removidos.",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Sim, excluir tudo",
+          style: "destructive",
+          onPress: excluirConta,
+        },
+      ],
+    );
+  }
+
+  async function excluirConta() {
+    if (!usuario) {
+      Alert.alert("Erro", "Usuário não autenticado.");
+      return;
+    }
+
+    if (processando) return;
+    setProcessando(true);
+
+    try {
+      if (authMode !== "supabase" || !supabase) {
+        throw new Error("Exclusão de conta disponível apenas no modo Supabase.");
+      }
+
+      const {
+        data: { session },
+        error: sessaoErro,
+      } = await supabase.auth.getSession();
+
+      if (sessaoErro) {
+        console.error("[LGPD] erro ao obter sessão:", sessaoErro);
+        throw new Error("Não foi possível validar a sessão atual.");
+      }
+
+      if (!session?.access_token) {
+        throw new Error("Sessão expirada. Faça login novamente e tente excluir a conta.");
+      }
+
+      const accessToken = session.access_token;
+
+      // 100% explícito: Authorization Bearer
+      const { data, error } = await supabase.functions.invoke("delete-my-account", {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+
+      // logs de debug real
+      console.log("[LGPD] delete-my-account data:", data);
+      console.log("[LGPD] delete-my-account error:", error);
+
+      if (error) {
+        // invoke pode vir genérico; tenta extrair detalhe do payload
+        const detalhe =
+          (data as any)?.error ||
+          error.message ||
+          "Falha ao chamar a função de exclusão.";
+        throw new Error(detalhe);
+      }
+
+      if (!(data as any)?.ok) {
+        const detalhe = (data as any)?.error || "Falha ao excluir conta.";
+        throw new Error(detalhe);
+      }
+
+      await logout();
+
+      Alert.alert("Conta removida", "Sua conta e seus dados foram excluídos com sucesso.");
+    } catch (e) {
+      console.error("[LGPD] erro exclusão de conta:", e);
+      Alert.alert(
+        "Erro ao excluir conta",
+        e instanceof Error
+          ? e.message
+          : "Não foi possível excluir a conta neste momento.",
+      );
+    } finally {
+      setProcessando(false);
+    }
+  }
 
   return (
     <SafeAreaView style={s.root}>
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingBottom: 120,
-        }}
-      >
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 120 }}>
         <View style={s.header}>
           <Text style={s.titulo}>Minha Conta</Text>
         </View>
 
         <View style={s.card}>
           <View style={s.avatar}>
-            <Text style={s.avatarText}>
-              {usuario?.nome?.charAt(0).toUpperCase() ?? "?"}
-            </Text>
+            <Text style={s.avatarText}>{iniciais}</Text>
           </View>
 
           <Text style={s.nome}>{usuario?.nome}</Text>
@@ -67,6 +221,24 @@ export default function Conta() {
           </TouchableOpacity>
         </View>
 
+        <View style={s.privacidadeBox}>
+          <Text style={s.privacidadeTitulo}>Seus direitos (LGPD)</Text>
+
+          <TouchableOpacity style={s.btnSecundario} onPress={exportarMeusDados}>
+            <Text style={s.btnSecundarioText}>Exportar meus dados</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[s.btnPerigo, processando && { opacity: 0.6 }]}
+            onPress={confirmarExclusaoConta}
+            disabled={processando}
+          >
+            <Text style={s.btnPerigoText}>
+              {processando ? "Processando..." : "Excluir minha conta"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         <TouchableOpacity style={s.btnLogout} onPress={logout}>
           <Text style={s.btnLogoutText}>Sair</Text>
         </TouchableOpacity>
@@ -76,10 +248,7 @@ export default function Conta() {
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  root: { flex: 1, backgroundColor: colors.background },
   header: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
@@ -87,11 +256,7 @@ const s = StyleSheet.create({
     borderBottomColor: colors.border,
     backgroundColor: colors.white,
   },
-  titulo: {
-    fontSize: fontSize.lg,
-    fontWeight: "700",
-    color: colors.text,
-  },
+  titulo: { fontSize: fontSize.lg, fontWeight: "700", color: colors.text },
   card: {
     backgroundColor: colors.white,
     margin: spacing.md,
@@ -112,11 +277,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
     marginBottom: spacing.sm,
   },
-  avatarText: {
-    color: colors.white,
-    fontSize: 32,
-    fontWeight: "700",
-  },
+  avatarText: { color: colors.white, fontSize: 32, fontWeight: "700" },
   nome: {
     fontSize: fontSize.lg,
     fontWeight: "700",
@@ -158,13 +319,50 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  menuItemText: {
+  menuItemText: { fontSize: fontSize.md, color: colors.text },
+  menuArrow: { fontSize: fontSize.md, color: colors.textMuted },
+  privacidadeBox: {
+    backgroundColor: colors.white,
+    marginTop: spacing.md,
+    marginHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    elevation: 2,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 5,
+  },
+  privacidadeTitulo: {
     fontSize: fontSize.md,
     color: colors.text,
+    fontWeight: "700",
+    marginBottom: spacing.sm,
   },
-  menuArrow: {
-    fontSize: fontSize.md,
-    color: colors.textMuted,
+  btnSecundario: {
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+    marginBottom: spacing.sm,
+  },
+  btnSecundarioText: {
+    color: colors.primary,
+    fontWeight: "700",
+    fontSize: fontSize.sm,
+  },
+  btnPerigo: {
+    borderWidth: 1,
+    borderColor: "#C62828",
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+    backgroundColor: "#FFF4F4",
+  },
+  btnPerigoText: {
+    color: "#C62828",
+    fontWeight: "700",
+    fontSize: fontSize.sm,
   },
   btnLogout: {
     margin: spacing.md,

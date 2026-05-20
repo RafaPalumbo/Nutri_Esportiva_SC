@@ -35,6 +35,7 @@ export default function Cadastro({ navigation }: Props) {
   const [perfil, setPerfil] = useState<"nutricionista" | "atleta">(
     "nutricionista",
   );
+  const [aceitouLgpd, setAceitouLgpd] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
 
@@ -43,6 +44,11 @@ export default function Cadastro({ navigation }: Props) {
 
     if (!nome || !email || !senha || !confirmarSenha) {
       setErro("Preencha todos os campos.");
+      return;
+    }
+
+    if (!aceitouLgpd) {
+      setErro("Você precisa concordar com a Política de Privacidade (LGPD).");
       return;
     }
 
@@ -73,15 +79,13 @@ export default function Cadastro({ navigation }: Props) {
           return;
         }
 
-        // Sucesso no cadastro Supabase:
-        // redireciona para login e mostra aviso de confirmação de e-mail
         navigation.replace("Login", {
           emailConfirmacaoPendente: true,
         });
         return;
       }
 
-      // fallback local (modo legado)
+      // fallback local
       const usuario = {
         id: Date.now().toString(),
         nome: nome.trim(),
@@ -123,10 +127,7 @@ export default function Cadastro({ navigation }: Props) {
       <View style={s.decorCircleTop} />
       <View style={s.decorCircleBottom} />
 
-      <ScrollView
-        contentContainerStyle={s.scroll}
-        keyboardShouldPersistTaps="handled"
-      >
+      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
         <View style={s.container}>
           <Image
             source={require("../../assets/logo.png")}
@@ -223,6 +224,24 @@ export default function Cadastro({ navigation }: Props) {
             </TouchableOpacity>
           </View>
 
+          <TouchableOpacity
+            style={s.lgpdRow}
+            onPress={() => setAceitouLgpd((v) => !v)}
+            activeOpacity={0.8}
+          >
+            <View style={[s.checkbox, aceitouLgpd && s.checkboxAtivo]}>
+              {aceitouLgpd ? <Text style={s.checkboxTick}>✓</Text> : null}
+            </View>
+
+            <Text style={s.lgpdTexto}>
+              Li e concordo com a Política de Privacidade (LGPD).
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={() => navigation.navigate("LGPD")}>
+            <Text style={s.linkLgpd}>Ler Política de Privacidade</Text>
+          </TouchableOpacity>
+
           {erro ? <Text style={s.erro}>{erro}</Text> : null}
 
           <TouchableOpacity
@@ -237,10 +256,7 @@ export default function Cadastro({ navigation }: Props) {
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={s.btnLogin}
-            onPress={() => navigation.goBack()}
-          >
+          <TouchableOpacity style={s.btnLogin} onPress={() => navigation.goBack()}>
             <Text style={s.btnLoginText}>
               Já tem conta? <Text style={s.btnLoginLink}>Entrar</Text>
             </Text>
@@ -355,6 +371,47 @@ const s = StyleSheet.create({
   perfilBtnTextActive: {
     color: colors.primary,
     fontWeight: "700",
+  },
+  lgpdRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: "#B9AFA7",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 1,
+    backgroundColor: "#fff",
+  },
+  checkboxAtivo: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  checkboxTick: {
+    color: "#fff",
+    fontWeight: "800",
+    fontSize: 13,
+  },
+  lgpdTexto: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    color: "#6D6761",
+    lineHeight: 20,
+  },
+  linkLgpd: {
+    width: "100%",
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    fontWeight: "700",
+    marginBottom: spacing.sm,
   },
   erro: {
     color: colors.primary,

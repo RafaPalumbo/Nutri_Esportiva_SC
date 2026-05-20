@@ -13,11 +13,9 @@ interface AuthContextData {
   usuario: Usuario | null;
   token: string | null;
   logado: boolean;
-  login: (token: string) => Promise<void>; // compatibilidade modo local
+  login: (token: string) => Promise<void>;
   logout: () => Promise<void>;
   carregando: boolean;
-
-  // Supabase
   loginComSenha: (email: string, senha: string) => Promise<{ erro?: string }>;
   cadastrarComSenha: (params: {
     nome: string;
@@ -54,6 +52,29 @@ function mapSupabaseUserToUsuario(user: {
   };
 }
 
+async function registrarConsentimentoSeNecessario(userId: string) {
+  if (!supabase) return;
+
+  try {
+    const { data: existentes, error: erroBusca } = await supabase
+      .from("consentimentos_lgpd")
+      .select("id")
+      .eq("user_id", userId)
+      .limit(1);
+
+    if (erroBusca) return;
+    if (existentes && existentes.length > 0) return;
+
+    await supabase.from("consentimentos_lgpd").insert({
+      user_id: userId,
+      versao_politica: "v1.0",
+      origem: "app",
+    });
+  } catch {
+    // não bloqueia login
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -61,26 +82,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let ativo = true;
+    let unsubscribe: (() => void) | undefined;
 
     async function verificarSessao() {
-      // Modo Supabase
       if (authMode === "supabase" && supabase) {
         const { data, error } = await supabase.auth.getSession();
 
         if (!ativo) return;
 
         if (!error && data.session?.user) {
-          setUsuario(mapSupabaseUserToUsuario(data.session.user));
+          const user = data.session.user;
+          setUsuario(mapSupabaseUserToUsuario(user));
           setToken(data.session.access_token ?? null);
+
+          await registrarConsentimentoSeNecessario(user.id);
         }
 
         const { data: listener } = supabase.auth.onAuthStateChange(
-          (_event, session) => {
+          async (_event, session) => {
             if (!ativo) return;
 
             if (session?.user) {
               setUsuario(mapSupabaseUserToUsuario(session.user));
               setToken(session.access_token ?? null);
+
+              await registrarConsentimentoSeNecessario(session.user.id);
             } else {
               setUsuario(null);
               setToken(null);
@@ -88,16 +114,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           },
         );
 
+        unsubscribe = () => listener.subscription.unsubscribe();
         setCarregando(false);
-
-        return () => {
-          listener.subscription.unsubscribe();
-        };
+        return;
       }
 
-      // Modo local legado
+      // fallback local
       const tokenSalvo = await obterToken();
-
       if (!ativo) return;
 
       if (tokenSalvo && tokenValido(tokenSalvo)) {
@@ -109,23 +132,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       setCarregando(false);
-      return undefined;
     }
 
-    let cleanup: (() => void) | undefined;
-
-    verificarSessao().then((fn) => {
-      cleanup = fn;
-    });
+    verificarSessao();
 
     return () => {
       ativo = false;
-      if (cleanup) cleanup();
+      if (unsubscribe) unsubscribe();
     };
   }, []);
 
   async function login(novoToken: string) {
-    // compatibilidade com fluxo local atual
     await salvarToken(novoToken);
     const payload = decodificarToken(novoToken);
     if (payload) {
@@ -150,6 +167,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setUsuario(mapSupabaseUserToUsuario(data.user));
     setToken(data.session?.access_token ?? null);
+
+    await registrarConsentimentoSeNecessario(data.user.id);
+
     return {};
   }
 
@@ -178,10 +198,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { erro: error.message };
     }
 
-    // Se confirmação de email estiver desligada, já entra com sessão
+    // confirmação por e-mail pode impedir sessão imediata
     if (data.user && data.session) {
       setUsuario(mapSupabaseUserToUsuario(data.user));
       setToken(data.session.access_token ?? null);
+      await registrarConsentimentoSeNecessario(data.user.id);
     }
 
     return {};
@@ -192,7 +213,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await supabase.auth.signOut();
     }
 
-    // limpa legado local também
     await removerToken();
     setToken(null);
     setUsuario(null);

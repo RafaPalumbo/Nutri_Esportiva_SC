@@ -7,13 +7,22 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Platform,
+  Linking,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function TelaLGPD() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+
+  async function abrirEmailContato() {
+    const mailto = "mailto:privacidade@deltah.app?subject=Solicitação LGPD - DeltaH";
+    try {
+      await Linking.openURL(mailto);
+    } catch {
+      // fallback silencioso
+    }
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
@@ -28,20 +37,41 @@ export default function TelaLGPD() {
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.texto}>
-            Este aplicativo segue a Lei Geral de Proteção de Dados (LGPD).
+            Este aplicativo segue a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).
             {"\n\n"}
-            Seus dados são utilizados apenas para fins relacionados à hidratação
-            esportiva e melhoria da experiência do usuário.
+            <Text style={styles.sub}>1) Quais dados tratamos</Text>
+            {"\n"}• Dados de cadastro (nome, e-mail, perfil).
+            {"\n"}• Dados de uso no contexto de hidratação esportiva (avaliações, métricas e histórico).
             {"\n\n"}
-            Garantimos:
-            {"\n"}• Segurança dos dados
-            {"\n"}• Privacidade das informações
-            {"\n"}• Transparência no uso dos dados
-            {"\n"}• Possibilidade de exclusão da conta
+            <Text style={styles.sub}>2) Finalidade do uso</Text>
+            {"\n"}• Oferecer cálculo e acompanhamento de hidratação esportiva.
+            {"\n"}• Melhorar a experiência do usuário e a segurança da plataforma.
             {"\n\n"}
-            Ao utilizar o aplicativo, você concorda com nossa política de
-            privacidade.
+            <Text style={styles.sub}>3) Base legal</Text>
+            {"\n"}• Execução de serviço solicitado pelo usuário.
+            {"\n"}• Consentimento, quando aplicável.
+            {"\n\n"}
+            <Text style={styles.sub}>4) Compartilhamento</Text>
+            {"\n"}• Não comercializamos dados pessoais.
+            {"\n"}• Compartilhamento ocorre apenas quando necessário para operar o serviço.
+            {"\n\n"}
+            <Text style={styles.sub}>5) Retenção e segurança</Text>
+            {"\n"}• Os dados são mantidos enquanto necessários para a finalidade do serviço.
+            {"\n"}• Aplicamos medidas técnicas e organizacionais para proteção contra acessos indevidos.
+            {"\n\n"}
+            <Text style={styles.sub}>6) Direitos do titular</Text>
+            {"\n"}• Confirmar existência de tratamento.
+            {"\n"}• Solicitar acesso, correção e portabilidade.
+            {"\n"}• Solicitar anonimização, bloqueio ou exclusão, quando aplicável.
+            {"\n\n"}
+            <Text style={styles.sub}>7) Canal de privacidade</Text>
+            {"\n"}• Você pode exercer seus direitos pelo e-mail:
+            {"\n"}privacidade@deltah.app
           </Text>
+
+          <TouchableOpacity style={styles.btnContato} onPress={abrirEmailContato}>
+            <Text style={styles.btnContatoText}>Entrar em contato sobre LGPD</Text>
+          </TouchableOpacity>
         </ScrollView>
 
         <TouchableOpacity
@@ -76,9 +106,25 @@ const styles = StyleSheet.create({
   },
   texto: {
     fontSize: 16,
-    lineHeight: 32,
+    lineHeight: 28,
     color: "#333",
-    paddingRight: Platform.OS === "web" ? 0 : 4,
+  },
+  sub: {
+    fontWeight: "700",
+    color: "#222",
+  },
+  btnContato: {
+    marginTop: 18,
+    backgroundColor: "#8B0000",
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    alignItems: "center",
+  },
+  btnContatoText: {
+    color: "#fff",
+    fontWeight: "700",
+    fontSize: 15,
   },
   setaVoltar: {
     position: "absolute",
