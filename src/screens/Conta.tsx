@@ -227,7 +227,10 @@ export default function Conta() {
               <Text style={s.menuArrow}>&gt;</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={s.menuItem}>
+            <TouchableOpacity
+              style={s.menuItem}
+              onPress={() => navigation.navigate("PerguntasFrequentes")}
+            >
               <Text style={s.menuItemText}>Perguntas frequentes</Text>
               <Text style={s.menuArrow}>&gt;</Text>
             </TouchableOpacity>

@@ -10,6 +10,7 @@ import {
   Linking,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { colors, spacing } from "../theme";
 
 export default function TelaLGPD() {
   const navigation = useNavigation<any>();
@@ -32,7 +33,7 @@ export default function TelaLGPD() {
         <ScrollView
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, 20) + 80 },
+            { paddingBottom: Math.max(insets.bottom, 20) + 24 },
           ]}
           showsVerticalScrollIndicator={false}
         >
@@ -72,14 +73,17 @@ export default function TelaLGPD() {
           <TouchableOpacity style={styles.btnContato} onPress={abrirEmailContato}>
             <Text style={styles.btnContatoText}>Entrar em contato sobre LGPD</Text>
           </TouchableOpacity>
-        </ScrollView>
 
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={[styles.setaVoltar, { bottom: Math.max(insets.bottom, 12) }]}
-        >
-          <Ionicons name="arrow-back-circle" size={46} color="#8B0000" />
-        </TouchableOpacity>
+          <View style={styles.voltarContainer}>
+            <TouchableOpacity
+              onPress={() => navigation.goBack()}
+              style={styles.botaoVoltar}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="arrow-back" size={24} color={colors.white} />
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       </View>
     </SafeAreaView>
   );
@@ -126,8 +130,17 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontSize: 15,
   },
-  setaVoltar: {
-    position: "absolute",
-    alignSelf: "center",
+  voltarContainer: {
+    alignItems: "center",
+    marginTop: spacing.lg,
+    marginBottom: spacing.lg,
+  },
+  botaoVoltar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

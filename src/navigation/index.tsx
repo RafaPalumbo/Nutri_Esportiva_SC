@@ -12,6 +12,7 @@ import Login from "../screens/Login";
 import Cadastro from "../screens/Cadastro";
 import RecuperarSenha from "../screens/RecuperarSenha";
 import RedefinirSenha from "../screens/RedefinirSenha";
+import PerguntasFrequentes from "../screens/PerguntasFrequentes";
 import PesoEstadoBasal from "../screens/PesoEstadoBasal";
 import DadosPosExercicioScreen from "../screens/DadosPosExercicio";
 import Resultado from "../screens/Resultado";
@@ -32,6 +33,7 @@ export type RootStackParamList = {
   Cadastro: undefined;
   RecuperarSenha: undefined;
   RedefinirSenha: undefined;
+  PerguntasFrequentes: undefined;
   PoliticaPrivacidade: undefined;
   MainTabs: undefined;
   DadosPosExercicio: {
@@ -74,8 +76,6 @@ const linking: LinkingOptions<RootStackParamList> = {
 
 function MainTabs() {
   const insets = useSafeAreaInsets();
-  const { usuario } = useAuth();
-  const atletaId = usuario?.id ?? "1";
 
   const tabBarBottomPadding = Math.max(insets.bottom, 8);
 
@@ -107,9 +107,11 @@ function MainTabs() {
         component={PesoEstadoBasal}
         options={{ title: "Início" }}
       />
-      <Tab.Screen name="HistoricoTab" options={{ title: "Histórico" }}>
-        {() => <Historico atletaId={atletaId} />}
-      </Tab.Screen>
+      <Tab.Screen
+        name="HistoricoTab"
+        component={Historico}
+        options={{ title: "Histórico" }}
+      />
       <Tab.Screen name="ContaTab" component={Conta} options={{ title: "Conta" }} />
     </Tab.Navigator>
   );
@@ -141,6 +143,10 @@ export default function AppNavigator() {
             <Stack.Screen name="DadosPosExercicio" component={DadosPosExercicioScreen} />
             <Stack.Screen name="Resultado" component={Resultado} />
             <Stack.Screen name="LGPD" component={TelaLGPD} />
+            <Stack.Screen
+              name="PerguntasFrequentes"
+              component={PerguntasFrequentes}
+            />
             <Stack.Screen
               name="PoliticaPrivacidade"
               component={PoliticaPrivacidade}
