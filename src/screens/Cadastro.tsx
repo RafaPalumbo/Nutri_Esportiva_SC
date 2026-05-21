@@ -11,9 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../context/AuthContext";
-import { inserirUsuarioLocal } from "../database";
 import { colors, fontSize, radius, spacing } from "../theme";
-import { authMode } from "../lib/supabase";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../navigation";
 
@@ -22,7 +20,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "Cadastro">;
 const INPUT_PLACEHOLDER = "#8A8580";
 
 export default function Cadastro({ navigation }: Props) {
-  const { login, cadastrarComSenha } = useAuth();
+  const { cadastrarComSenha } = useAuth();
 
   const emailRef = useRef<TextInput>(null);
   const senhaRef = useRef<TextInput>(null);
@@ -66,53 +64,21 @@ export default function Cadastro({ navigation }: Props) {
     setErro("");
 
     try {
-      if (authMode === "supabase") {
-        const { erro: erroSupabase } = await cadastrarComSenha({
-          nome,
-          email,
-          senha,
-          perfil,
-        });
-
-        if (erroSupabase) {
-          setErro(erroSupabase);
-          return;
-        }
-
-        navigation.replace("Login", {
-          emailConfirmacaoPendente: true,
-        });
-        return;
-      }
-
-      // fallback local
-      const usuario = {
-        id: Date.now().toString(),
+      const { erro: erroSupabase } = await cadastrarComSenha({
         nome: nome.trim(),
         email: email.trim().toLowerCase(),
         senha,
         perfil,
-        criadoEm: new Date().toISOString(),
-      };
+      });
 
-      inserirUsuarioLocal(usuario);
+      if (erroSupabase) {
+        setErro(erroSupabase);
+        return;
+      }
 
-      const mockToken =
-        "eyJhbGciOiJIUzI1NiJ9." +
-        btoa(
-          JSON.stringify({
-            usuario: {
-              id: usuario.id,
-              nome: usuario.nome,
-              email: usuario.email,
-              perfil: usuario.perfil,
-            },
-            exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24,
-          }),
-        ) +
-        ".assinatura";
-
-      await login(mockToken);
+      navigation.replace("Login", {
+        emailConfirmacaoPendente: true,
+      });
     } catch (error) {
       setErro(
         error instanceof Error ? error.message : "Erro ao cadastrar usuário.",
@@ -127,7 +93,10 @@ export default function Cadastro({ navigation }: Props) {
       <View style={s.decorCircleTop} />
       <View style={s.decorCircleBottom} />
 
-      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={s.scroll}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={s.container}>
           <Image
             source={require("../../assets/logo.png")}
@@ -258,7 +227,10 @@ export default function Cadastro({ navigation }: Props) {
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity style={s.btnLogin} onPress={() => navigation.goBack()}>
+          <TouchableOpacity
+            style={s.btnLogin}
+            onPress={() => navigation.goBack()}
+          >
             <Text style={s.btnLoginText}>
               Já tem conta? <Text style={s.btnLoginLink}>Entrar</Text>
             </Text>
