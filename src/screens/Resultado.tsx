@@ -41,19 +41,21 @@ export default function Resultado({ navigation, route }: any) {
   );
 
   useEffect(() => {
-    try {
-      inserirAvaliacao({
-        id: Date.now().toString(),
-        atletaId: usuario?.id ?? "1",
-        data: new Date().toISOString(),
-        preExercicio,
-        ambiente,
-        posExercicio,
-        resultado,
-      });
-    } catch (e) {
-      console.error("erro ao salvar:", e);
-    }
+    (async () => {
+      try {
+        await inserirAvaliacao({
+          id: Date.now().toString(),
+          atletaId: usuario?.id ?? "1",
+          data: new Date().toISOString(),
+          preExercicio,
+          ambiente,
+          posExercicio,
+          resultado,
+        });
+      } catch (e) {
+        console.error("erro ao salvar:", e);
+      }
+    })();
   }, [ambiente, posExercicio, preExercicio, resultado, usuario?.id]);
 
   function irParaHistorico() {
@@ -88,24 +90,18 @@ export default function Resultado({ navigation, route }: any) {
           >
             <View style={s.metricRow}>
               <Text style={s.metricLabel}>Taxa de sudorese</Text>
-              <Text style={s.metricValor} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                {resultado.taxaSudorese} ml/h
-              </Text>
+              <Text style={s.metricValor}>{resultado.taxaSudorese} ml/h</Text>
             </View>
 
             <View style={s.metricRow}>
               <Text style={s.metricLabel}>Perda de massa</Text>
-              <Text style={s.metricValor} numberOfLines={1}>
-                {resultado.perdaHidricaPercentual}%
-              </Text>
+              <Text style={s.metricValor}>{resultado.perdaHidricaPercentual}%</Text>
             </View>
 
             {typeof resultado.perdaHidricaAjustada === "number" && (
               <View style={s.metricRow}>
                 <Text style={s.metricLabel}>Perda ajustada</Text>
-                <Text style={s.metricValor} numberOfLines={1}>
-                  {resultado.perdaHidricaAjustada} L
-                </Text>
+                <Text style={s.metricValor}>{resultado.perdaHidricaAjustada} L</Text>
               </View>
             )}
 
@@ -127,7 +123,7 @@ export default function Resultado({ navigation, route }: any) {
 
             <View style={s.metricRow}>
               <Text style={s.metricLabel}>Balanço hídrico</Text>
-              <Text style={s.metricValor} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+              <Text style={s.metricValor}>
                 {resultado.balanco > 0 ? "+" : ""}
                 {resultado.balanco} ml
               </Text>
@@ -135,12 +131,7 @@ export default function Resultado({ navigation, route }: any) {
 
             <View style={[s.metricRow, s.destaque]}>
               <Text style={s.metricLabel}>Reposição recomendada</Text>
-              <Text
-                style={s.metricValorDestaque}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.7}
-              >
+              <Text style={s.metricValorDestaque}>
                 {resultado.reposicaoRecomendada} ml
               </Text>
             </View>
@@ -148,10 +139,12 @@ export default function Resultado({ navigation, route }: any) {
             {recomendacao && (
               <View style={s.box}>
                 <Text style={s.boxTitulo}>Recomendação prática</Text>
+
                 <Text style={s.boxTexto}>
                   Meta sugerida: {recomendacao.ingestaoAlvoMinMlHora}–
                   {recomendacao.ingestaoAlvoMaxMlHora} ml/h
                 </Text>
+
                 <Text style={s.boxTexto}>
                   Fracionamento: {recomendacao.volumePorIntervaloMin}–
                   {recomendacao.volumePorIntervaloMax} ml a cada{" "}
@@ -163,17 +156,26 @@ export default function Resultado({ navigation, route }: any) {
             {ambiente && (
               <View style={s.box}>
                 <Text style={s.boxTitulo}>Ambiente da sessão</Text>
+
                 <Text style={s.boxTexto}>
-                  • {ambiente.cidade}: {ambiente.temperatura}°C, umidade {ambiente.umidade}%
+                  • {ambiente.cidade}: {ambiente.temperatura}°C, umidade{" "}
+                  {ambiente.umidade}%
                 </Text>
+
                 {typeof ambiente.sensacaoTermica === "number" && (
-                  <Text style={s.boxTexto}>• Sensação térmica: {ambiente.sensacaoTermica}°C</Text>
+                  <Text style={s.boxTexto}>
+                    • Sensação térmica: {ambiente.sensacaoTermica}°C
+                  </Text>
                 )}
+
                 {typeof ambiente.vento === "number" && (
                   <Text style={s.boxTexto}>• Vento: {ambiente.vento} km/h</Text>
                 )}
+
                 {ambiente.exposicaoSolar && (
-                  <Text style={s.boxTexto}>• Exposição solar: {ambiente.exposicaoSolar}</Text>
+                  <Text style={s.boxTexto}>
+                    • Exposição solar: {ambiente.exposicaoSolar}
+                  </Text>
                 )}
               </View>
             )}
@@ -181,6 +183,7 @@ export default function Resultado({ navigation, route }: any) {
             {resultado.alertas.length > 0 && (
               <View style={s.box}>
                 <Text style={s.boxTitulo}>Alertas</Text>
+
                 {resultado.alertas.map((alerta: string, i: number) => (
                   <Text key={i} style={s.boxTexto}>
                     • {alerta}
@@ -190,7 +193,10 @@ export default function Resultado({ navigation, route }: any) {
             )}
 
             <View style={s.botoes}>
-              <TouchableOpacity style={s.btnSecundario} onPress={() => navigation.popToTop()}>
+              <TouchableOpacity
+                style={s.btnSecundario}
+                onPress={() => navigation.popToTop()}
+              >
                 <Text style={s.btnSecundarioText}>Nova Avaliação</Text>
               </TouchableOpacity>
 
@@ -249,7 +255,6 @@ const s = StyleSheet.create({
     fontWeight: "700",
   },
   metricValor: {
-    maxWidth: "52%",
     color: colors.white,
     fontSize: fontSize.lg,
     fontWeight: "800",
@@ -260,9 +265,8 @@ const s = StyleSheet.create({
     marginTop: spacing.xs,
   },
   metricValorDestaque: {
-    maxWidth: "58%",
     color: colors.white,
-    fontSize: 46,
+    fontSize: fontSize.xl,
     fontWeight: "800",
     textAlign: "right",
   },
@@ -270,12 +274,11 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    maxWidth: "48%",
   },
   badgeText: {
     color: "#fff",
     fontWeight: "800",
-    fontSize: fontSize.sm,
+    fontSize: fontSize.xs,
   },
   box: {
     marginTop: spacing.md,
@@ -289,48 +292,44 @@ const s = StyleSheet.create({
     color: colors.white,
     fontWeight: "800",
     marginBottom: spacing.xs,
-    fontSize: fontSize.md,
+    fontSize: fontSize.sm,
   },
   boxTexto: {
     color: "rgba(255,255,255,0.96)",
-    fontSize: fontSize.md,
-    lineHeight: 24,
-    marginBottom: 2,
+    fontSize: fontSize.sm,
+    lineHeight: 19,
+    marginBottom: 3,
   },
   botoes: {
     flexDirection: "row",
     gap: spacing.sm,
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
     marginTop: spacing.lg,
   },
   btnSecundario: {
-    flex: 1,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.7)",
     borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     backgroundColor: "rgba(255,255,255,0.1)",
-    alignItems: "center",
   },
   btnSecundarioText: {
     color: colors.white,
     fontWeight: "700",
-    fontSize: fontSize.md,
+    fontSize: fontSize.sm,
   },
   btnPrimario: {
-    flex: 1,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.9)",
     borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     backgroundColor: "rgba(255,255,255,0.24)",
-    alignItems: "center",
   },
   btnPrimarioText: {
     color: colors.white,
     fontWeight: "800",
-    fontSize: fontSize.md,
+    fontSize: fontSize.sm,
   },
 });

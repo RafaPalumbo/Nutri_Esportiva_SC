@@ -99,8 +99,21 @@ export default function Historico({ atletaId }: Props) {
 
   useFocusEffect(
     useCallback(() => {
-      const dados = listarAvaliacoesPorAtleta(atletaId);
-      setAvaliacoes(dados);
+      let ativo = true;
+
+      (async () => {
+        try {
+          const dados = await listarAvaliacoesPorAtleta(atletaId);
+          if (ativo) setAvaliacoes(dados ?? []);
+        } catch (e) {
+          console.error("[Historico] erro ao carregar avaliações:", e);
+          if (ativo) setAvaliacoes([]);
+        }
+      })();
+
+      return () => {
+        ativo = false;
+      };
     }, [atletaId]),
   );
 

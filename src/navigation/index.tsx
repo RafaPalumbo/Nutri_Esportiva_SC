@@ -13,6 +13,7 @@ import Resultado from "../screens/Resultado";
 import Historico from "../screens/Historico";
 import Conta from "../screens/Conta";
 import TelaLGPD from "../screens/LGPD";
+import PoliticaPrivacidade from "../screens/PoliticaPrivacidade";
 
 import { useAuth } from "../context/AuthContext";
 import type {
@@ -24,6 +25,7 @@ import type {
 export type RootStackParamList = {
   Login: { emailConfirmacaoPendente?: boolean } | undefined;
   Cadastro: undefined;
+  PoliticaPrivacidade: undefined;
   MainTabs: undefined;
   DadosPosExercicio: {
     preExercicio: DadosPreExercicio;
@@ -95,6 +97,10 @@ export default function AppNavigator() {
           <>
             <Stack.Screen name="Login" component={Login} />
             <Stack.Screen name="Cadastro" component={Cadastro} />
+            <Stack.Screen
+              name="PoliticaPrivacidade"
+              component={PoliticaPrivacidade}
+            />
           </>
         ) : (
           <>
@@ -102,6 +108,10 @@ export default function AppNavigator() {
             <Stack.Screen name="DadosPosExercicio" component={DadosPosExercicioScreen} />
             <Stack.Screen name="Resultado" component={Resultado} />
             <Stack.Screen name="LGPD" component={TelaLGPD} />
+            <Stack.Screen
+              name="PoliticaPrivacidade"
+              component={PoliticaPrivacidade}
+            />
           </>
         )}
       </Stack.Navigator>

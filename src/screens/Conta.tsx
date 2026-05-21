@@ -11,6 +11,7 @@ import {
   Share,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import Header from "../components/Header";
 import { useAuth } from "../context/AuthContext";
 import { colors, fontSize, radius, spacing } from "../theme";
 import { listarAvaliacoesPorAtleta } from "../database";
@@ -29,8 +30,10 @@ export default function Conta() {
 
   async function exportarMeusDados() {
     if (!usuario) return;
+
     try {
       const avaliacoes = listarAvaliacoesPorAtleta(usuario.id);
+
       const payload = {
         usuario: {
           id: usuario.id,
@@ -41,6 +44,7 @@ export default function Conta() {
         exportadoEm: new Date().toISOString(),
         avaliacoes,
       };
+
       const conteudo = JSON.stringify(payload, null, 2);
 
       await Share.share({
@@ -64,10 +68,12 @@ export default function Conta() {
         "Essa ação é irreversível. Deseja realmente excluir sua conta e seus dados?",
       );
       if (!ok1) return;
+
       const ok2 = window.confirm(
         "Confirmação final: todos os dados serão removidos permanentemente. Continuar?",
       );
       if (!ok2) return;
+
       excluirConta();
       return;
     }
@@ -77,7 +83,11 @@ export default function Conta() {
       "Essa ação é irreversível. Deseja realmente excluir sua conta e seus dados?",
       [
         { text: "Cancelar", style: "cancel" },
-        { text: "Excluir", style: "destructive", onPress: confirmarExclusaoFinal },
+        {
+          text: "Excluir",
+          style: "destructive",
+          onPress: confirmarExclusaoFinal,
+        },
       ],
     );
   }
@@ -88,13 +98,21 @@ export default function Conta() {
       "Tem certeza absoluta? Todos os dados relacionados à conta serão removidos.",
       [
         { text: "Cancelar", style: "cancel" },
-        { text: "Sim, excluir tudo", style: "destructive", onPress: excluirConta },
+        {
+          text: "Sim, excluir tudo",
+          style: "destructive",
+          onPress: excluirConta,
+        },
       ],
     );
   }
 
   async function excluirConta() {
-    if (!usuario) return;
+    if (!usuario) {
+      Alert.alert("Erro", "Usuário não autenticado.");
+      return;
+    }
+
     if (processando) return;
     setProcessando(true);
 
@@ -108,28 +126,47 @@ export default function Conta() {
         error: sessaoErro,
       } = await supabase.auth.getSession();
 
-      if (sessaoErro) throw new Error("Não foi possível validar a sessão atual.");
+      if (sessaoErro) {
+        console.error("[LGPD] erro ao obter sessão:", sessaoErro);
+        throw new Error("Não foi possível validar a sessão atual.");
+      }
+
       if (!session?.access_token) {
         throw new Error("Sessão expirada. Faça login novamente e tente excluir a conta.");
       }
 
       const { data, error } = await supabase.functions.invoke("delete-my-account", {
-        headers: { Authorization: `Bearer ${session.access_token}` },
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
       });
 
       console.log("[LGPD] delete-my-account data:", data);
       console.log("[LGPD] delete-my-account error:", error);
 
-      if (error) throw new Error((data as any)?.error || error.message);
-      if (!(data as any)?.ok) throw new Error((data as any)?.error || "Falha ao excluir conta.");
+      if (error) {
+        const detalhe =
+          (data as any)?.error ||
+          error.message ||
+          "Falha ao chamar a função de exclusão.";
+        throw new Error(detalhe);
+      }
+
+      if (!(data as any)?.ok) {
+        const detalhe = (data as any)?.error || "Falha ao excluir conta.";
+        throw new Error(detalhe);
+      }
 
       await logout();
+
       Alert.alert("Conta removida", "Sua conta e seus dados foram excluídos com sucesso.");
     } catch (e) {
       console.error("[LGPD] erro exclusão de conta:", e);
       Alert.alert(
         "Erro ao excluir conta",
-        e instanceof Error ? e.message : "Não foi possível excluir a conta neste momento.",
+        e instanceof Error
+          ? e.message
+          : "Não foi possível excluir a conta neste momento.",
       );
     } finally {
       setProcessando(false);
@@ -138,85 +175,94 @@ export default function Conta() {
 
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
+      <Header titulo="DeltaH" />
+
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 90 }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={s.header}>
-          <Text style={s.titulo}>Minha Conta</Text>
-        </View>
+        <View style={s.content}>
+          <View style={s.card}>
+            <View style={s.avatar}>
+              <Text style={s.avatarText}>{iniciais}</Text>
+            </View>
 
-        <View style={s.card}>
-          <View style={s.avatar}>
-            <Text style={s.avatarText}>{iniciais}</Text>
+            <Text style={s.nome}>{usuario?.nome}</Text>
+            <Text style={s.email}>{usuario?.email}</Text>
+
+            <View style={s.badge}>
+              <Text style={s.badgeText}>{usuario?.perfil}</Text>
+            </View>
           </View>
-          <Text style={s.nome}>{usuario?.nome}</Text>
-          <Text style={s.email}>{usuario?.email}</Text>
-          <View style={s.badge}>
-            <Text style={s.badgeText}>{usuario?.perfil}</Text>
+
+          <View style={s.menu}>
+            <TouchableOpacity style={s.menuItem}>
+              <Text style={s.menuItemText}>Atletas e Equipes</Text>
+              <Text style={s.menuArrow}>&gt;</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={s.menuItem}>
+              <Text style={s.menuItemText}>Relatórios</Text>
+              <Text style={s.menuArrow}>&gt;</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={s.menuItem}
+              onPress={() => navigation.navigate("LGPD")}
+            >
+              <Text style={s.menuItemText}>Privacidade e LGPD</Text>
+              <Text style={s.menuArrow}>&gt;</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={s.menuItem}>
+              <Text style={s.menuItemText}>Perguntas frequentes</Text>
+              <Text style={s.menuArrow}>&gt;</Text>
+            </TouchableOpacity>
           </View>
-        </View>
 
-        <View style={s.menu}>
-          <TouchableOpacity style={s.menuItem}>
-            <Text style={s.menuItemText}>Atletas e Equipes</Text>
-            <Text style={s.menuArrow}>&gt;</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={s.menuItem}>
-            <Text style={s.menuItemText}>Relatórios</Text>
-            <Text style={s.menuArrow}>&gt;</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={s.menuItem} onPress={() => navigation.navigate("LGPD")}>
-            <Text style={s.menuItemText}>Privacidade e LGPD</Text>
-            <Text style={s.menuArrow}>&gt;</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={s.menuItem}>
-            <Text style={s.menuItemText}>Perguntas frequentes</Text>
-            <Text style={s.menuArrow}>&gt;</Text>
-          </TouchableOpacity>
-        </View>
+          <View style={s.privacidadeBox}>
+            <Text style={s.privacidadeTitulo}>Seus direitos (LGPD)</Text>
 
-        <View style={s.privacidadeBox}>
-          <Text style={s.privacidadeTitulo}>Seus direitos (LGPD)</Text>
-          <TouchableOpacity style={s.btnSecundario} onPress={exportarMeusDados}>
-            <Text style={s.btnSecundarioText}>Exportar meus dados</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[s.btnPerigo, processando && { opacity: 0.6 }]}
-            onPress={confirmarExclusaoConta}
-            disabled={processando}
-          >
-            <Text style={s.btnPerigoText}>
-              {processando ? "Processando..." : "Excluir minha conta"}
-            </Text>
+            <TouchableOpacity style={s.btnSecundario} onPress={exportarMeusDados}>
+              <Text style={s.btnSecundarioText}>Exportar meus dados</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[s.btnPerigo, processando && { opacity: 0.6 }]}
+              onPress={confirmarExclusaoConta}
+              disabled={processando}
+            >
+              <Text style={s.btnPerigoText}>
+                {processando ? "Processando..." : "Excluir minha conta"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity style={s.btnLogout} onPress={logout}>
+            <Text style={s.btnLogoutText}>Sair</Text>
           </TouchableOpacity>
         </View>
-
-        <TouchableOpacity style={s.btnLogout} onPress={logout}>
-          <Text style={s.btnLogoutText}>Sair</Text>
-        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  header: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.white,
+  root: {
+    flex: 1,
+    backgroundColor: colors.background,
   },
-  titulo: { fontSize: fontSize.lg, fontWeight: "700", color: colors.text },
+  content: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+  },
   card: {
     backgroundColor: colors.white,
-    margin: spacing.md,
     borderRadius: radius.lg,
     padding: spacing.lg,
     alignItems: "center",
+    marginBottom: spacing.md,
     elevation: 3,
     shadowColor: "#000",
     shadowOpacity: 0.08,
@@ -231,9 +277,22 @@ const s = StyleSheet.create({
     justifyContent: "center",
     marginBottom: spacing.sm,
   },
-  avatarText: { color: colors.white, fontSize: 32, fontWeight: "700" },
-  nome: { fontSize: fontSize.lg, fontWeight: "700", color: colors.text, marginBottom: spacing.xs },
-  email: { fontSize: fontSize.sm, color: colors.textMuted, marginBottom: spacing.sm },
+  avatarText: {
+    color: colors.white,
+    fontSize: 32,
+    fontWeight: "700",
+  },
+  nome: {
+    fontSize: fontSize.lg,
+    fontWeight: "700",
+    color: colors.text,
+    marginBottom: spacing.xs,
+  },
+  email: {
+    fontSize: fontSize.sm,
+    color: colors.textMuted,
+    marginBottom: spacing.sm,
+  },
   badge: {
     backgroundColor: colors.background,
     borderRadius: radius.sm,
@@ -248,8 +307,8 @@ const s = StyleSheet.create({
   },
   menu: {
     backgroundColor: colors.white,
-    marginHorizontal: spacing.md,
     borderRadius: radius.lg,
+    marginBottom: spacing.md,
     overflow: "visible",
     elevation: 3,
     shadowColor: "#000",
@@ -264,14 +323,19 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  menuItemText: { fontSize: fontSize.md, color: colors.text },
-  menuArrow: { fontSize: fontSize.md, color: colors.textMuted },
+  menuItemText: {
+    fontSize: fontSize.md,
+    color: colors.text,
+  },
+  menuArrow: {
+    fontSize: fontSize.md,
+    color: colors.textMuted,
+  },
   privacidadeBox: {
     backgroundColor: colors.white,
-    marginTop: spacing.md,
-    marginHorizontal: spacing.md,
     borderRadius: radius.lg,
     padding: spacing.md,
+    marginBottom: spacing.md,
     elevation: 2,
     shadowColor: "#000",
     shadowOpacity: 0.06,
@@ -291,7 +355,11 @@ const s = StyleSheet.create({
     alignItems: "center",
     marginBottom: spacing.sm,
   },
-  btnSecundarioText: { color: colors.primary, fontWeight: "700", fontSize: fontSize.sm },
+  btnSecundarioText: {
+    color: colors.primary,
+    fontWeight: "700",
+    fontSize: fontSize.sm,
+  },
   btnPerigo: {
     borderWidth: 1,
     borderColor: "#C62828",
@@ -300,15 +368,23 @@ const s = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#FFF4F4",
   },
-  btnPerigoText: { color: "#C62828", fontWeight: "700", fontSize: fontSize.sm },
+  btnPerigoText: {
+    color: "#C62828",
+    fontWeight: "700",
+    fontSize: fontSize.sm,
+  },
   btnLogout: {
-    margin: spacing.md,
     backgroundColor: colors.white,
     borderRadius: radius.md,
     padding: spacing.md,
     alignItems: "center",
     borderWidth: 2,
     borderColor: colors.primary,
+    marginBottom: spacing.sm,
   },
-  btnLogoutText: { color: colors.primary, fontWeight: "700", fontSize: fontSize.md },
+  btnLogoutText: {
+    color: colors.primary,
+    fontWeight: "700",
+    fontSize: fontSize.md,
+  },
 });

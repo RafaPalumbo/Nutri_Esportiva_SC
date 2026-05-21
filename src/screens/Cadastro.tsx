@@ -238,8 +238,10 @@ export default function Cadastro({ navigation }: Props) {
             </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity onPress={() => navigation.navigate("LGPD")}>
-            <Text style={s.linkLgpd}>Ler Política de Privacidade</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate("PoliticaPrivacidade")}
+          >
+            <Text style={s.linkLgpd}>Nossa Política e Privacidade LGPD</Text>
           </TouchableOpacity>
 
           {erro ? <Text style={s.erro}>{erro}</Text> : null}
