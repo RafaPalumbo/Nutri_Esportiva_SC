@@ -13,6 +13,7 @@ import Cadastro from "../screens/Cadastro";
 import RecuperarSenha from "../screens/RecuperarSenha";
 import RedefinirSenha from "../screens/RedefinirSenha";
 import PerguntasFrequentes from "../screens/PerguntasFrequentes";
+import Relatorios from "../screens/Relatorios";
 import PesoEstadoBasal from "../screens/PesoEstadoBasal";
 import DadosPosExercicioScreen from "../screens/DadosPosExercicio";
 import Resultado from "../screens/Resultado";
@@ -34,6 +35,7 @@ export type RootStackParamList = {
   RecuperarSenha: undefined;
   RedefinirSenha: undefined;
   PerguntasFrequentes: undefined;
+  Relatorios: undefined;
   PoliticaPrivacidade: undefined;
   MainTabs: undefined;
   DadosPosExercicio: {
@@ -143,6 +145,7 @@ export default function AppNavigator() {
             <Stack.Screen name="DadosPosExercicio" component={DadosPosExercicioScreen} />
             <Stack.Screen name="Resultado" component={Resultado} />
             <Stack.Screen name="LGPD" component={TelaLGPD} />
+            <Stack.Screen name="Relatorios" component={Relatorios} />
             <Stack.Screen
               name="PerguntasFrequentes"
               component={PerguntasFrequentes}

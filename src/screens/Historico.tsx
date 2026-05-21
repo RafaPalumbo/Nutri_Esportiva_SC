@@ -89,6 +89,20 @@ function calcularMedia(valores: number[]): number {
   return soma / valores.length;
 }
 
+function isSessaoAltoCritico(avaliacao: Avaliacao): boolean {
+  const classificacao = avaliacao.resultado?.classificacaoPerda;
+  const riscos = avaliacao.resultado?.riscos ?? [];
+
+  const perdaAltaOuCritica =
+    classificacao === "alta" || classificacao === "critica";
+
+  const riscoAltoOuCritico = riscos.some(
+    (risco) => risco.nivel === "alto" || risco.nivel === "critico",
+  );
+
+  return perdaAltaOuCritica || riscoAltoOuCritico;
+}
+
 export default function Historico() {
   const insets = useSafeAreaInsets();
   const { usuario } = useAuth();
@@ -146,13 +160,7 @@ export default function Historico() {
   }, [avaliacoesComResultado]);
 
   const totalRiscosAltosOuCriticos = useMemo(() => {
-    return avaliacoesComResultado.reduce((total, avaliacao) => {
-      const riscos = avaliacao.resultado?.riscos ?? [];
-      const possui = riscos.some(
-        (r) => r.nivel === "alto" || r.nivel === "critico",
-      );
-      return possui ? total + 1 : total;
-    }, 0);
+    return avaliacoesComResultado.filter(isSessaoAltoCritico).length;
   }, [avaliacoesComResultado]);
 
   async function handleExportarCsv() {
@@ -211,7 +219,7 @@ export default function Historico() {
           ) : (
             <>
               <View style={s.painel}>
-                <Text style={s.painelTitulo}>Painel longitudinal</Text>
+                <Text style={s.painelTitulo}>Resumo rápido</Text>
 
                 <View style={s.painelGrid}>
                   <View style={s.painelMetric}>
@@ -233,7 +241,7 @@ export default function Historico() {
                     <Text style={s.painelValor}>
                       {totalRiscosAltosOuCriticos}
                     </Text>
-                    <Text style={s.painelLabel}>risco alto/crítico</Text>
+                    <Text style={s.painelLabel}>sessões alta/crítica</Text>
                   </View>
                 </View>
               </View>
