@@ -17,6 +17,8 @@ interface AuthContextData {
   logout: () => Promise<void>;
   carregando: boolean;
   loginComSenha: (email: string, senha: string) => Promise<{ erro?: string }>;
+  enviarEmailRecuperacaoSenha: (email: string) => Promise<{ erro?: string }>;
+  atualizarSenha: (novaSenha: string) => Promise<{ erro?: string }>;
   cadastrarComSenha: (params: {
     nome: string;
     email: string;
@@ -73,6 +75,31 @@ async function registrarConsentimentoSeNecessario(userId: string) {
   } catch {
     // não bloqueia login
   }
+}
+
+function obterRedirectRecuperacaoSenha() {
+  // Configure no Supabase Dashboard em Authentication > URL Configuration > Redirect URLs:
+  // http://localhost:8081/**, deltah://redefinir-senha e futuramente a URL de produção.
+  if (
+    typeof window !== "undefined" &&
+    window.location?.origin &&
+    window.location.origin !== "null"
+  ) {
+    return `${window.location.origin}/redefinir-senha`;
+  }
+
+  return "deltah://redefinir-senha";
+}
+
+function mensagemErroAtualizacaoSenha(mensagem?: string) {
+  if (
+    mensagem?.toLowerCase().includes("session") ||
+    mensagem?.toLowerCase().includes("jwt")
+  ) {
+    return "Link de recuperação expirado ou inválido. Solicite um novo link.";
+  }
+
+  return "Não foi possível atualizar a senha. Solicite um novo link e tente novamente.";
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -208,6 +235,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return {};
   }
 
+  async function enviarEmailRecuperacaoSenha(email: string) {
+    if (authMode !== "supabase" || !supabase) {
+      return { erro: "Auth Supabase não configurado." };
+    }
+
+    const emailNormalizado = email.trim().toLowerCase();
+
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      emailNormalizado,
+      {
+        redirectTo: obterRedirectRecuperacaoSenha(),
+      },
+    );
+
+    if (error) {
+      return {
+        erro:
+          "Não foi possível enviar o link de recuperação agora. Tente novamente em alguns instantes.",
+      };
+    }
+
+    return {};
+  }
+
+  async function atualizarSenha(novaSenha: string) {
+    if (authMode !== "supabase" || !supabase) {
+      return { erro: "Auth Supabase não configurado." };
+    }
+
+    const { data: sessaoData, error: erroSessao } =
+      await supabase.auth.getSession();
+
+    if (erroSessao || !sessaoData.session) {
+      return {
+        erro: "Link de recuperação expirado ou inválido. Solicite um novo link.",
+      };
+    }
+
+    const { error } = await supabase.auth.updateUser({
+      password: novaSenha,
+    });
+
+    if (error) {
+      return { erro: mensagemErroAtualizacaoSenha(error.message) };
+    }
+
+    return {};
+  }
+
   async function logout() {
     if (authMode === "supabase" && supabase) {
       await supabase.auth.signOut();
@@ -228,6 +304,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         carregando,
         loginComSenha,
+        enviarEmailRecuperacaoSenha,
+        atualizarSenha,
         cadastrarComSenha,
       }}
     >

@@ -1,5 +1,8 @@
 import React from "react";
-import { NavigationContainer } from "@react-navigation/native";
+import {
+  NavigationContainer,
+  type LinkingOptions,
+} from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,6 +10,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Login from "../screens/Login";
 import Cadastro from "../screens/Cadastro";
+import RecuperarSenha from "../screens/RecuperarSenha";
+import RedefinirSenha from "../screens/RedefinirSenha";
 import PesoEstadoBasal from "../screens/PesoEstadoBasal";
 import DadosPosExercicioScreen from "../screens/DadosPosExercicio";
 import Resultado from "../screens/Resultado";
@@ -25,6 +30,8 @@ import type {
 export type RootStackParamList = {
   Login: { emailConfirmacaoPendente?: boolean } | undefined;
   Cadastro: undefined;
+  RecuperarSenha: undefined;
+  RedefinirSenha: undefined;
   PoliticaPrivacidade: undefined;
   MainTabs: undefined;
   DadosPosExercicio: {
@@ -41,6 +48,29 @@ export type RootStackParamList = {
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator();
+
+function obterPrefixesLinking() {
+  const prefixes = ["deltah://", "http://localhost:8081"];
+
+  if (
+    typeof window !== "undefined" &&
+    window.location?.origin &&
+    window.location.origin !== "null"
+  ) {
+    prefixes.push(window.location.origin);
+  }
+
+  return Array.from(new Set(prefixes));
+}
+
+const linking: LinkingOptions<RootStackParamList> = {
+  prefixes: obterPrefixesLinking(),
+  config: {
+    screens: {
+      RedefinirSenha: "redefinir-senha",
+    },
+  },
+};
 
 function MainTabs() {
   const insets = useSafeAreaInsets();
@@ -91,12 +121,14 @@ export default function AppNavigator() {
   if (carregando) return null;
 
   return (
-    <NavigationContainer>
+    <NavigationContainer linking={linking}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {!logado ? (
           <>
             <Stack.Screen name="Login" component={Login} />
             <Stack.Screen name="Cadastro" component={Cadastro} />
+            <Stack.Screen name="RecuperarSenha" component={RecuperarSenha} />
+            <Stack.Screen name="RedefinirSenha" component={RedefinirSenha} />
             <Stack.Screen
               name="PoliticaPrivacidade"
               component={PoliticaPrivacidade}
@@ -105,6 +137,7 @@ export default function AppNavigator() {
         ) : (
           <>
             <Stack.Screen name="MainTabs" component={MainTabs} />
+            <Stack.Screen name="RedefinirSenha" component={RedefinirSenha} />
             <Stack.Screen name="DadosPosExercicio" component={DadosPosExercicioScreen} />
             <Stack.Screen name="Resultado" component={Resultado} />
             <Stack.Screen name="LGPD" component={TelaLGPD} />

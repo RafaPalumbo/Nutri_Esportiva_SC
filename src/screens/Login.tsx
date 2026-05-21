@@ -149,6 +149,13 @@ export default function Login({ navigation, route }: Props) {
           onSubmitEditing={handleLogin}
         />
 
+        <TouchableOpacity
+          style={s.btnEsqueciSenha}
+          onPress={() => navigation.navigate("RecuperarSenha")}
+        >
+          <Text style={s.btnEsqueciSenhaText}>Esqueci minha senha</Text>
+        </TouchableOpacity>
+
         {erro ? <Text style={s.erro}>{erro}</Text> : null}
 
         <TouchableOpacity
@@ -273,6 +280,15 @@ const s = StyleSheet.create({
     color: colors.white,
     fontWeight: "700",
     fontSize: fontSize.md,
+  },
+  btnEsqueciSenha: {
+    alignSelf: "flex-end",
+    marginBottom: spacing.sm,
+  },
+  btnEsqueciSenhaText: {
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    fontWeight: "700",
   },
   btnCadastro: {
     marginTop: spacing.md,
