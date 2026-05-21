@@ -12,6 +12,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import Header from "../components/Header";
 import { colors, fontSize, radius, spacing } from "../theme";
 import { listarAvaliacoesPorAtleta } from "../database";
+import { useAuth } from "../context/AuthContext";
 import {
   Avaliacao,
   CategoriaRisco,
@@ -20,10 +21,6 @@ import {
   RiscoTriagem,
 } from "../types";
 import { exportarCsvAvaliacoes } from "../utils/exportarCsv";
-
-interface Props {
-  atletaId: string;
-}
 
 const CORES_CLASSIFICACAO: Record<ClassificacaoPerda, string> = {
   leve: "#81C784",
@@ -92,14 +89,24 @@ function calcularMedia(valores: number[]): number {
   return soma / valores.length;
 }
 
-export default function Historico({ atletaId }: Props) {
+export default function Historico() {
   const insets = useSafeAreaInsets();
+  const { usuario } = useAuth();
+  const atletaId = usuario?.id ?? "";
+
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [mensagemExportacao, setMensagemExportacao] = useState("");
 
   useFocusEffect(
     useCallback(() => {
       let ativo = true;
+
+      if (!atletaId) {
+        setAvaliacoes([]);
+        return () => {
+          ativo = false;
+        };
+      }
 
       (async () => {
         try {
@@ -141,7 +148,9 @@ export default function Historico({ atletaId }: Props) {
   const totalRiscosAltosOuCriticos = useMemo(() => {
     return avaliacoesComResultado.reduce((total, avaliacao) => {
       const riscos = avaliacao.resultado?.riscos ?? [];
-      const possui = riscos.some((r) => r.nivel === "alto" || r.nivel === "critico");
+      const possui = riscos.some(
+        (r) => r.nivel === "alto" || r.nivel === "critico",
+      );
       return possui ? total + 1 : total;
     }, 0);
   }, [avaliacoesComResultado]);
@@ -151,6 +160,7 @@ export default function Historico({ atletaId }: Props) {
       setMensagemExportacao("Não há avaliações com resultado para exportar.");
       return;
     }
+
     const retorno = await exportarCsvAvaliacoes(avaliacoesComResultado);
     setMensagemExportacao(retorno.mensagem);
   }
@@ -188,7 +198,13 @@ export default function Historico({ atletaId }: Props) {
             </View>
           ) : null}
 
-          {totalSessoes === 0 ? (
+          {!usuario ? (
+            <View style={s.vazio}>
+              <Text style={s.vazioTexto}>
+                Faça login para visualizar seu histórico.
+              </Text>
+            </View>
+          ) : totalSessoes === 0 ? (
             <View style={s.vazio}>
               <Text style={s.vazioTexto}>Nenhuma avaliação registrada ainda.</Text>
             </View>
@@ -214,7 +230,9 @@ export default function Historico({ atletaId }: Props) {
                   </View>
 
                   <View style={s.painelMetric}>
-                    <Text style={s.painelValor}>{totalRiscosAltosOuCriticos}</Text>
+                    <Text style={s.painelValor}>
+                      {totalRiscosAltosOuCriticos}
+                    </Text>
                     <Text style={s.painelLabel}>risco alto/crítico</Text>
                   </View>
                 </View>
@@ -232,7 +250,10 @@ export default function Historico({ atletaId }: Props) {
                   <View key={avaliacao.id} style={s.card}>
                     <View style={s.cardTopo}>
                       <View style={s.cardDataContainer}>
-                        <Text style={s.cardData}>{formatarDataHora(avaliacao.data)}</Text>
+                        <Text style={s.cardData}>
+                          {formatarDataHora(avaliacao.data)}
+                        </Text>
+
                         {avaliacao.preExercicio.modalidade && (
                           <Text style={s.cardSubInfo}>
                             {avaliacao.preExercicio.modalidade}
@@ -245,29 +266,41 @@ export default function Historico({ atletaId }: Props) {
                           s.badge,
                           {
                             backgroundColor:
-                              CORES_CLASSIFICACAO[resultado.classificacaoPerda],
+                              CORES_CLASSIFICACAO[
+                                resultado.classificacaoPerda
+                              ],
                           },
                         ]}
                       >
                         <Text style={s.badgeText}>
-                          {LABELS_CLASSIFICACAO[resultado.classificacaoPerda]}
+                          {
+                            LABELS_CLASSIFICACAO[
+                              resultado.classificacaoPerda
+                            ]
+                          }
                         </Text>
                       </View>
                     </View>
 
                     <View style={s.cardMetrics}>
                       <View style={s.metric}>
-                        <Text style={s.metricValor}>{resultado.taxaSudorese}</Text>
+                        <Text style={s.metricValor}>
+                          {resultado.taxaSudorese}
+                        </Text>
                         <Text style={s.metricLabel}>ml/h</Text>
                       </View>
 
                       <View style={s.metric}>
-                        <Text style={s.metricValor}>{resultado.perdaHidricaPercentual}%</Text>
+                        <Text style={s.metricValor}>
+                          {resultado.perdaHidricaPercentual}%
+                        </Text>
                         <Text style={s.metricLabel}>perda</Text>
                       </View>
 
                       <View style={s.metric}>
-                        <Text style={s.metricValor}>{resultado.reposicaoRecomendada}</Text>
+                        <Text style={s.metricValor}>
+                          {resultado.reposicaoRecomendada}
+                        </Text>
                         <Text style={s.metricLabel}>ml repor</Text>
                       </View>
                     </View>
@@ -287,7 +320,10 @@ export default function Historico({ atletaId }: Props) {
                         <View
                           style={[
                             s.riscoBadge,
-                            { backgroundColor: CORES_RISCO[riscoPrincipal.nivel] },
+                            {
+                              backgroundColor:
+                                CORES_RISCO[riscoPrincipal.nivel],
+                            },
                           ]}
                         >
                           <Text style={s.riscoBadgeText}>
@@ -298,9 +334,15 @@ export default function Historico({ atletaId }: Props) {
                         <View style={s.riscoConteudo}>
                           <Text style={s.riscoTitulo}>
                             Risco principal:{" "}
-                            {LABELS_CATEGORIA_RISCO[riscoPrincipal.categoria]}
+                            {
+                              LABELS_CATEGORIA_RISCO[
+                                riscoPrincipal.categoria
+                              ]
+                            }
                           </Text>
-                          <Text style={s.riscoMensagem}>{riscoPrincipal.mensagem}</Text>
+                          <Text style={s.riscoMensagem}>
+                            {riscoPrincipal.mensagem}
+                          </Text>
                         </View>
                       </View>
                     )}
@@ -313,7 +355,9 @@ export default function Historico({ atletaId }: Props) {
                       style={s.btnExportarSessao}
                       onPress={() => handleExportarSessao(avaliacao)}
                     >
-                      <Text style={s.btnExportarSessaoText}>Exportar sessão</Text>
+                      <Text style={s.btnExportarSessaoText}>
+                        Exportar sessão
+                      </Text>
                     </TouchableOpacity>
                   </View>
                 );
@@ -353,7 +397,11 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  btnExportarText: { color: colors.white, fontWeight: "700", fontSize: fontSize.sm },
+  btnExportarText: {
+    color: colors.white,
+    fontWeight: "700",
+    fontSize: fontSize.sm,
+  },
   feedbackBox: {
     backgroundColor: "#EAF7F1",
     borderWidth: 1,
@@ -363,7 +411,11 @@ const s = StyleSheet.create({
     paddingVertical: spacing.sm,
     marginBottom: spacing.md,
   },
-  feedbackText: { color: "#217A47", fontSize: fontSize.sm, fontWeight: "700" },
+  feedbackText: {
+    color: "#217A47",
+    fontSize: fontSize.sm,
+    fontWeight: "700",
+  },
   vazio: {
     alignItems: "center",
     marginTop: spacing.xl,
@@ -380,7 +432,12 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F1F1F1",
   },
-  painelTitulo: { color: colors.text, fontSize: fontSize.md, fontWeight: "800", marginBottom: spacing.sm },
+  painelTitulo: {
+    color: colors.text,
+    fontSize: fontSize.md,
+    fontWeight: "800",
+    marginBottom: spacing.sm,
+  },
   painelGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   painelMetric: {
     width: "48%",
@@ -391,7 +448,11 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F0F0F0",
   },
-  painelValor: { color: colors.primary, fontSize: fontSize.xl, fontWeight: "800" },
+  painelValor: {
+    color: colors.primary,
+    fontSize: fontSize.xl,
+    fontWeight: "800",
+  },
   painelLabel: {
     color: "#666",
     fontSize: fontSize.xs,
@@ -415,14 +476,26 @@ const s = StyleSheet.create({
     gap: spacing.sm,
   },
   cardDataContainer: { flex: 1 },
-  cardData: { fontSize: fontSize.md, fontWeight: "800", color: colors.text },
-  cardSubInfo: { fontSize: fontSize.xs, color: "#666", marginTop: spacing.xs },
+  cardData: {
+    fontSize: fontSize.md,
+    fontWeight: "800",
+    color: colors.text,
+  },
+  cardSubInfo: {
+    fontSize: fontSize.xs,
+    color: "#666",
+    marginTop: spacing.xs,
+  },
   badge: {
     borderRadius: radius.sm,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
-  badgeText: { color: "#fff", fontWeight: "800", fontSize: fontSize.xs },
+  badgeText: {
+    color: "#fff",
+    fontWeight: "800",
+    fontSize: fontSize.xs,
+  },
   cardMetrics: {
     flexDirection: "row",
     justifyContent: "space-around",
@@ -432,8 +505,17 @@ const s = StyleSheet.create({
     marginTop: spacing.xs,
   },
   metric: { alignItems: "center", flex: 1 },
-  metricValor: { fontSize: fontSize.lg, fontWeight: "800", color: colors.primary },
-  metricLabel: { fontSize: fontSize.xs, color: "#666", fontWeight: "700", marginTop: 2 },
+  metricValor: {
+    fontSize: fontSize.lg,
+    fontWeight: "800",
+    color: colors.primary,
+  },
+  metricLabel: {
+    fontSize: fontSize.xs,
+    color: "#666",
+    fontWeight: "700",
+    marginTop: 2,
+  },
   infoBox: {
     backgroundColor: "#FAFAFA",
     borderRadius: radius.md,
@@ -442,8 +524,17 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F0F0F0",
   },
-  infoTitulo: { color: colors.text, fontSize: fontSize.sm, fontWeight: "800", marginBottom: spacing.xs },
-  infoTexto: { color: "#555", fontSize: fontSize.xs, marginBottom: 2 },
+  infoTitulo: {
+    color: colors.text,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+    marginBottom: spacing.xs,
+  },
+  infoTexto: {
+    color: "#555",
+    fontSize: fontSize.xs,
+    marginBottom: 2,
+  },
   riscoBox: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -460,10 +551,23 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
-  riscoBadgeText: { color: "#fff", fontWeight: "800", fontSize: fontSize.xs },
+  riscoBadgeText: {
+    color: "#fff",
+    fontWeight: "800",
+    fontSize: fontSize.xs,
+  },
   riscoConteudo: { flex: 1 },
-  riscoTitulo: { color: colors.text, fontSize: fontSize.sm, fontWeight: "800", marginBottom: spacing.xs },
-  riscoMensagem: { color: "#555", fontSize: fontSize.xs, lineHeight: 17 },
+  riscoTitulo: {
+    color: colors.text,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+    marginBottom: spacing.xs,
+  },
+  riscoMensagem: {
+    color: "#555",
+    fontSize: fontSize.xs,
+    lineHeight: 17,
+  },
   btnExportarSessao: {
     alignSelf: "flex-start",
     borderWidth: 1,
@@ -474,6 +578,15 @@ const s = StyleSheet.create({
     marginTop: spacing.sm,
     backgroundColor: "#FFF",
   },
-  btnExportarSessaoText: { color: colors.primary, fontSize: fontSize.sm, fontWeight: "800" },
-  alerta: { marginTop: spacing.sm, fontSize: fontSize.xs, color: "#FF7043", fontWeight: "700" },
+  btnExportarSessaoText: {
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+  },
+  alerta: {
+    marginTop: spacing.sm,
+    fontSize: fontSize.xs,
+    color: "#FF7043",
+    fontWeight: "700",
+  },
 });
