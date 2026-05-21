@@ -18,11 +18,28 @@ import { DadosAmbiente } from "../types";
 
 const SINTOMAS = ["Náusea", "Fadiga", "Tontura", "Outro"];
 
+const MODALIDADES = [
+  "Aeróbico",
+  "Musculação",
+  "Corrida",
+  "Futebol",
+  "Ciclismo",
+  "Outro",
+];
+
+const INTENSIDADES = ["Leve", "Moderada", "Alta"];
+
+const VESTIMENTAS = [
+  "Roupa leve",
+  "Roupa pesada",
+  "Equipamento extra",
+  "Outro",
+];
+
 export default function PesoEstadoBasal({ navigation }: any) {
   const insets = useSafeAreaInsets();
 
   const [massa, setMassa] = useState("");
-  const [pesadoCorretamente, setPesadoCorretamente] = useState(false);
   const [corSelecionada, setCorSelecionada] = useState<number | null>(null);
   const [sede, setSede] = useState(0);
   const [historicoHidratacao, setHistoricoHidratacao] = useState("");
@@ -30,19 +47,60 @@ export default function PesoEstadoBasal({ navigation }: any) {
   const [outro, setOutro] = useState("");
   const [ambiente, setAmbiente] = useState<DadosAmbiente | null>(null);
 
+  const [modalidade, setModalidade] = useState("");
+  const [modalidadeOutro, setModalidadeOutro] = useState("");
+  const [duracaoPrevista, setDuracaoPrevista] = useState("");
+  const [intensidadePercebida, setIntensidadePercebida] = useState("");
+  const [vestimenta, setVestimenta] = useState("");
+  const [vestimentaOutro, setVestimentaOutro] = useState("");
+  const [equipamento, setEquipamento] = useState("");
+  const [observacoes, setObservacoes] = useState("");
+
+  const [bexigaEsvaziada, setBexigaEsvaziada] = useState(false);
+  const [mesmaBalanca, setMesmaBalanca] = useState(false);
+  const [superficieNivelada, setSuperficieNivelada] = useState(false);
+  const [vestimentaPadronizada, setVestimentaPadronizada] = useState(false);
+
   const toggleSintoma = (sintoma: string) => {
     setSintomasSelecionados((prev) =>
-      prev.includes(sintoma) ? prev.filter((s) => s !== sintoma) : [...prev, sintoma],
+      prev.includes(sintoma)
+        ? prev.filter((s) => s !== sintoma)
+        : [...prev, sintoma],
     );
   };
 
   function handleAvancar() {
-    if (!massa || corSelecionada === null) return;
+    if (!massa || corSelecionada === null || !modalidade || !duracaoPrevista) {
+      return;
+    }
 
     const sintomasFinais =
       sintomasSelecionados.includes("Outro") && outro.trim()
         ? [...sintomasSelecionados.filter((s) => s !== "Outro"), outro.trim()]
         : sintomasSelecionados.filter((s) => s !== "Outro");
+
+    const modalidadeFinal =
+      modalidade === "Outro" && modalidadeOutro.trim()
+        ? modalidadeOutro.trim()
+        : modalidade;
+
+    const vestimentaFinal =
+      vestimenta === "Outro" && vestimentaOutro.trim()
+        ? vestimentaOutro.trim()
+        : vestimenta;
+
+    const checklistPadronizacao = {
+      bexigaEsvaziada,
+      mesmaBalanca,
+      superficieNivelada,
+      vestimentaPadronizada,
+    };
+
+    const pesadoCorretamente =
+      bexigaEsvaziada &&
+      mesmaBalanca &&
+      superficieNivelada &&
+      vestimentaPadronizada;
 
     navigation.navigate("DadosPosExercicio", {
       preExercicio: {
@@ -52,12 +110,21 @@ export default function PesoEstadoBasal({ navigation }: any) {
         historicoHidratacao,
         sintomas: sintomasFinais,
         pesadoCorretamente,
+        modalidade: modalidadeFinal,
+        duracaoPrevista: parseFloat(duracaoPrevista),
+        intensidadePercebida,
+        vestimenta: vestimentaFinal,
+        equipamento,
+        checklistPadronizacao,
+        observacoes,
       },
       ambiente,
     });
   }
 
-  const podeAvancar = Boolean(massa && corSelecionada !== null);
+  const podeAvancar = Boolean(
+    massa && corSelecionada !== null && modalidade && duracaoPrevista,
+  );
 
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
@@ -86,6 +153,114 @@ export default function PesoEstadoBasal({ navigation }: any) {
               <ClimaWidget onClimaCarregado={(dados) => setAmbiente(dados)} />
             </View>
 
+            <Text style={s.label}>Modalidade / tipo de sessão *</Text>
+            <View style={s.optionRow}>
+              {MODALIDADES.map((item) => (
+                <TouchableOpacity
+                  key={item}
+                  style={[
+                    s.optionChip,
+                    modalidade === item && s.optionChipActive,
+                  ]}
+                  onPress={() => setModalidade(item)}
+                >
+                  <Text
+                    style={[
+                      s.optionChipText,
+                      modalidade === item && s.optionChipTextActive,
+                    ]}
+                  >
+                    {item}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {modalidade === "Outro" && (
+              <TextInput
+                style={s.input}
+                placeholder="Descreva a modalidade"
+                placeholderTextColor="#888"
+                value={modalidadeOutro}
+                onChangeText={setModalidadeOutro}
+              />
+            )}
+
+            <Text style={s.label}>Duração prevista da sessão (min) *</Text>
+            <TextInput
+              style={s.input}
+              placeholder="Ex.: 60"
+              placeholderTextColor="#888"
+              keyboardType="numeric"
+              value={duracaoPrevista}
+              onChangeText={(t) => setDuracaoPrevista(t.replace(",", "."))}
+            />
+
+            <Text style={s.label}>Intensidade percebida</Text>
+            <View style={s.optionRow}>
+              {INTENSIDADES.map((item) => (
+                <TouchableOpacity
+                  key={item}
+                  style={[
+                    s.optionChip,
+                    intensidadePercebida === item && s.optionChipActive,
+                  ]}
+                  onPress={() => setIntensidadePercebida(item)}
+                >
+                  <Text
+                    style={[
+                      s.optionChipText,
+                      intensidadePercebida === item && s.optionChipTextActive,
+                    ]}
+                  >
+                    {item}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={s.label}>Vestimenta</Text>
+            <View style={s.optionRow}>
+              {VESTIMENTAS.map((item) => (
+                <TouchableOpacity
+                  key={item}
+                  style={[
+                    s.optionChip,
+                    vestimenta === item && s.optionChipActive,
+                  ]}
+                  onPress={() => setVestimenta(item)}
+                >
+                  <Text
+                    style={[
+                      s.optionChipText,
+                      vestimenta === item && s.optionChipTextActive,
+                    ]}
+                  >
+                    {item}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {vestimenta === "Outro" && (
+              <TextInput
+                style={s.input}
+                placeholder="Descreva a vestimenta"
+                placeholderTextColor="#888"
+                value={vestimentaOutro}
+                onChangeText={setVestimentaOutro}
+              />
+            )}
+
+            <Text style={s.label}>Equipamento utilizado</Text>
+            <TextInput
+              style={s.input}
+              placeholder="Ex.: colete, capacete, mochila, kimono..."
+              placeholderTextColor="#888"
+              value={equipamento}
+              onChangeText={setEquipamento}
+            />
+
             <Text style={s.label}>Massa corporal pré-exercício (kg) *</Text>
             <TextInput
               style={s.input}
@@ -96,10 +271,33 @@ export default function PesoEstadoBasal({ navigation }: any) {
               onChangeText={(t) => setMassa(t.replace(",", "."))}
             />
 
+            <Text style={s.label}>Checklist de padronização</Text>
+
             <CheckItem
-              label="Foi pesado com bexiga vazia e roupa padrão? *"
-              checked={pesadoCorretamente}
-              onPress={() => setPesadoCorretamente(!pesadoCorretamente)}
+              label="Bexiga esvaziada antes da pesagem"
+              checked={bexigaEsvaziada}
+              onPress={() => setBexigaEsvaziada(!bexigaEsvaziada)}
+              textColor={colors.white}
+            />
+
+            <CheckItem
+              label="Mesma balança utilizada"
+              checked={mesmaBalanca}
+              onPress={() => setMesmaBalanca(!mesmaBalanca)}
+              textColor={colors.white}
+            />
+
+            <CheckItem
+              label="Superfície nivelada"
+              checked={superficieNivelada}
+              onPress={() => setSuperficieNivelada(!superficieNivelada)}
+              textColor={colors.white}
+            />
+
+            <CheckItem
+              label="Mesma vestimenta ou vestimenta padronizada"
+              checked={vestimentaPadronizada}
+              onPress={() => setVestimentaPadronizada(!vestimentaPadronizada)}
               textColor={colors.white}
             />
 
@@ -162,6 +360,17 @@ export default function PesoEstadoBasal({ navigation }: any) {
                 onChangeText={setOutro}
               />
             )}
+
+            <Text style={s.label}>Observações pré-sessão</Text>
+            <TextInput
+              style={[s.input, s.textArea]}
+              placeholder="Ex.: treino em jejum, sono ruim, sensação de cansaço..."
+              placeholderTextColor="#888"
+              value={observacoes}
+              onChangeText={setObservacoes}
+              multiline
+              textAlignVertical="top"
+            />
 
             <TouchableOpacity
               style={[s.avancar, !podeAvancar && s.avancarDisabled]}
@@ -227,6 +436,35 @@ const s = StyleSheet.create({
     fontSize: fontSize.md,
     color: colors.text,
     marginBottom: spacing.xs,
+  },
+  textArea: {
+    minHeight: 88,
+  },
+  optionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  optionChip: {
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.55)",
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: "rgba(255,255,255,0.1)",
+  },
+  optionChipActive: {
+    backgroundColor: colors.white,
+    borderColor: colors.white,
+  },
+  optionChipText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: "700",
+  },
+  optionChipTextActive: {
+    color: colors.primary,
   },
   coresRow: {
     flexDirection: "row",
