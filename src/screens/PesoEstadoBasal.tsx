@@ -473,8 +473,8 @@ const s = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   corBox: {
-    width: 52,
-    height: 52,
+    width: 100,
+    height: 28,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: "rgba(0,0,0,0.12)",
