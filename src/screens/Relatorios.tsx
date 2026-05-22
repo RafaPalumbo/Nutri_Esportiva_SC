@@ -19,6 +19,12 @@ import { listarAvaliacoesPorAtleta } from "../database";
 import type { RootStackParamList } from "../navigation";
 import { colors, fontSize, radius, spacing } from "../theme";
 import type { Avaliacao } from "../types";
+import {
+  exportarCsvRelatorio,
+  type DadosRelatorioExportacao,
+  type ResultadoExportacao,
+} from "../utils/exportarCsv";
+import { exportarPdfRelatorio } from "../utils/exportarPdf";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Relatorios">;
 type FiltroPeriodo = "7" | "30" | "todos";
@@ -341,6 +347,8 @@ export default function Relatorios({ navigation }: Props) {
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [filtroPeriodo, setFiltroPeriodo] = useState<FiltroPeriodo>("30");
   const [carregando, setCarregando] = useState(false);
+  const [exportando, setExportando] = useState<"csv" | "pdf" | null>(null);
+  const [mensagemExportacao, setMensagemExportacao] = useState("");
 
   useFocusEffect(
     useCallback(() => {
@@ -526,7 +534,118 @@ export default function Relatorios({ navigation }: Props) {
     variabilidadeTaxa,
   ]);
 
+  const dadosRelatorioExportacao = useMemo<DadosRelatorioExportacao>(() => {
+    const periodo =
+      filtros.find((filtro) => filtro.valor === filtroPeriodo)?.label ??
+      "Todos";
+
+    return {
+      periodo,
+      resumo: {
+        totalSessoes: avaliacoesFiltradas.length,
+        mediaTaxaSudorese,
+        medianaTaxaSudorese,
+        menorTaxaSudorese,
+        maiorTaxaSudorese,
+        variabilidadeTaxa,
+        mediaPerdaPercentual,
+        mediaDuracao,
+        mediaVolumeIngerido,
+        mediaReposicao,
+        mediaBalanco,
+        sessoesAltaCritica,
+      },
+      modalidades: gruposModalidade.map((grupo) => ({
+        modalidade: grupo.modalidade,
+        totalSessoes: grupo.sessoes.length,
+        mediaTaxaSudorese: grupo.mediaTaxa,
+        medianaTaxaSudorese: grupo.medianaTaxa,
+        menorTaxaSudorese: grupo.menorTaxa,
+        maiorTaxaSudorese: grupo.maiorTaxa,
+        variabilidadeTaxa: grupo.variabilidadeTaxa,
+        mediaPerdaPercentual: grupo.mediaPerda,
+        sessoesAltaCritica: grupo.sessoesAltaCritica,
+        ultimaSessao: grupo.ultimaSessao,
+      })),
+      contextoAmbiental: gruposAmbientais.map((grupo) => ({
+        faixa: grupo.faixa,
+        totalSessoes: grupo.sessoes.length,
+        mediaTaxaSudorese: grupo.mediaTaxa,
+        mediaPerdaPercentual: grupo.mediaPerda,
+        mediaUmidade: grupo.mediaUmidade,
+        sessoesAltaCritica: grupo.sessoesAltaCritica,
+      })),
+      sessoesSemelhantes: gruposSemelhantes.map((grupo) => ({
+        grupo: grupo.nome,
+        totalSessoes: grupo.sessoes.length,
+        mediaTaxaSudorese: grupo.mediaTaxa,
+        variabilidadeTaxa: grupo.variacaoTaxa,
+        sessoesAltaCritica: grupo.sessoesAltaCritica,
+      })),
+      leiturasRapidas,
+      tendencia: {
+        status: tendencia.status,
+        diferenca: tendencia.diferenca,
+        texto: tendencia.texto,
+      },
+    };
+  }, [
+    avaliacoesFiltradas.length,
+    filtroPeriodo,
+    gruposAmbientais,
+    gruposModalidade,
+    gruposSemelhantes,
+    leiturasRapidas,
+    maiorTaxaSudorese,
+    mediaBalanco,
+    mediaDuracao,
+    mediaPerdaPercentual,
+    mediaReposicao,
+    mediaTaxaSudorese,
+    mediaVolumeIngerido,
+    medianaTaxaSudorese,
+    menorTaxaSudorese,
+    sessoesAltaCritica,
+    tendencia.diferenca,
+    tendencia.status,
+    tendencia.texto,
+    variabilidadeTaxa,
+  ]);
+
   const semAvaliacoes = !carregando && avaliacoesFiltradas.length === 0;
+
+  async function executarExportacao(
+    formato: "csv" | "pdf",
+    acao: () => Promise<ResultadoExportacao>,
+  ) {
+    if (exportando) return;
+
+    if (avaliacoesFiltradas.length === 0) {
+      setMensagemExportacao("Não há dados para exportar.");
+      return;
+    }
+
+    setExportando(formato);
+    setMensagemExportacao("");
+
+    try {
+      const retorno = await acao();
+      setMensagemExportacao(retorno.mensagem);
+    } catch (error) {
+      console.error("[Relatorios] erro ao exportar relatório:", error);
+      setMensagemExportacao("Não foi possível gerar o arquivo agora.");
+    } finally {
+      setExportando(null);
+    }
+  }
+
+  async function handleExportarRelatorio(formato: "csv" | "pdf") {
+    await executarExportacao(formato, () =>
+      formato === "csv"
+        ? exportarCsvRelatorio(dadosRelatorioExportacao)
+        : exportarPdfRelatorio(dadosRelatorioExportacao),
+    );
+  }
 
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
@@ -568,6 +687,33 @@ export default function Relatorios({ navigation }: Props) {
               );
             })}
           </View>
+
+          <View style={s.exportarRelatorio}>
+            <Text style={s.exportarTitulo}>Exportar período filtrado</Text>
+            <View style={s.exportarBotoes}>
+              <TouchableOpacity
+                style={[s.btnExportar, exportando && s.btnExportarDisabled]}
+                onPress={() => handleExportarRelatorio("csv")}
+                disabled={!!exportando}
+              >
+                <Text style={s.btnExportarText}>CSV</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[s.btnExportar, exportando && s.btnExportarDisabled]}
+                onPress={() => handleExportarRelatorio("pdf")}
+                disabled={!!exportando}
+              >
+                <Text style={s.btnExportarText}>PDF</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {mensagemExportacao ? (
+            <View style={s.feedbackBox}>
+              <Text style={s.feedbackText}>{mensagemExportacao}</Text>
+            </View>
+          ) : null}
 
           {carregando ? (
             <View style={s.estadoCard}>
@@ -880,6 +1026,53 @@ const s = StyleSheet.create({
   },
   filtroChipTextAtivo: {
     color: colors.white,
+  },
+  exportarRelatorio: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    gap: spacing.sm,
+  },
+  exportarTitulo: {
+    color: colors.text,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+  },
+  exportarBotoes: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  btnExportar: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  btnExportarDisabled: {
+    opacity: 0.55,
+  },
+  btnExportarText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+  },
+  feedbackBox: {
+    backgroundColor: "#EAF7F1",
+    borderWidth: 1,
+    borderColor: "#BEE8D0",
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  feedbackText: {
+    color: "#217A47",
+    fontSize: fontSize.sm,
+    fontWeight: "700",
   },
   estadoCard: {
     backgroundColor: colors.white,

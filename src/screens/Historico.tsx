@@ -20,7 +20,12 @@ import {
   NivelRisco,
   RiscoTriagem,
 } from "../types";
-import { exportarCsvAvaliacoes } from "../utils/exportarCsv";
+import {
+  exportarCsvAvaliacoes,
+  exportarCsvSessao,
+  type ResultadoExportacao,
+} from "../utils/exportarCsv";
+import { exportarPdfAvaliacoes, exportarPdfSessao } from "../utils/exportarPdf";
 
 const CORES_CLASSIFICACAO: Record<ClassificacaoPerda, string> = {
   leve: "#81C784",
@@ -110,6 +115,7 @@ export default function Historico() {
 
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [mensagemExportacao, setMensagemExportacao] = useState("");
+  const [exportando, setExportando] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -163,19 +169,48 @@ export default function Historico() {
     return avaliacoesComResultado.filter(isSessaoAltoCritico).length;
   }, [avaliacoesComResultado]);
 
-  async function handleExportarCsv() {
-    if (avaliacoesComResultado.length === 0) {
-      setMensagemExportacao("Não há avaliações com resultado para exportar.");
+  async function executarExportacao(
+    chave: string,
+    acao: () => Promise<ResultadoExportacao>,
+  ) {
+    if (exportando) return;
+
+    setExportando(chave);
+    setMensagemExportacao("");
+
+    try {
+      const retorno = await acao();
+      setMensagemExportacao(retorno.mensagem);
+    } catch (error) {
+      console.error("[Historico] erro ao exportar:", error);
+      setMensagemExportacao("Não foi possível gerar o arquivo agora.");
+    } finally {
+      setExportando(null);
+    }
+  }
+
+  async function handleExportarHistorico(formato: "csv" | "pdf") {
+    if (avaliacoes.length === 0) {
+      setMensagemExportacao("Não há dados para exportar.");
       return;
     }
 
-    const retorno = await exportarCsvAvaliacoes(avaliacoesComResultado);
-    setMensagemExportacao(retorno.mensagem);
+    await executarExportacao(`historico-${formato}`, () =>
+      formato === "csv"
+        ? exportarCsvAvaliacoes(avaliacoes)
+        : exportarPdfAvaliacoes(avaliacoes),
+    );
   }
 
-  async function handleExportarSessao(avaliacao: Avaliacao) {
-    const retorno = await exportarCsvAvaliacoes([avaliacao]);
-    setMensagemExportacao(retorno.mensagem);
+  async function handleExportarSessao(
+    avaliacao: Avaliacao,
+    formato: "csv" | "pdf",
+  ) {
+    await executarExportacao(`${avaliacao.id}-${formato}`, () =>
+      formato === "csv"
+        ? exportarCsvSessao(avaliacao)
+        : exportarPdfSessao(avaliacao),
+    );
   }
 
   return (
@@ -193,11 +228,28 @@ export default function Historico() {
           <View style={s.tituloRow}>
             <Text style={s.sectionTitle}>Histórico de Avaliações</Text>
 
-            {totalSessoes > 0 && (
-              <TouchableOpacity style={s.btnExportar} onPress={handleExportarCsv}>
-                <Text style={s.btnExportarText}>Exportar tudo</Text>
-              </TouchableOpacity>
-            )}
+            {avaliacoes.length > 0 ? (
+              <View style={s.exportarTudo}>
+                <Text style={s.exportarLabel}>Exportar tudo</Text>
+                <View style={s.exportarBotoes}>
+                  <TouchableOpacity
+                    style={[s.btnExportar, exportando && s.btnExportarDisabled]}
+                    onPress={() => handleExportarHistorico("csv")}
+                    disabled={!!exportando}
+                  >
+                    <Text style={s.btnExportarText}>CSV</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[s.btnExportar, exportando && s.btnExportarDisabled]}
+                    onPress={() => handleExportarHistorico("pdf")}
+                    disabled={!!exportando}
+                  >
+                    <Text style={s.btnExportarText}>PDF</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : null}
           </View>
 
           {mensagemExportacao ? (
@@ -252,7 +304,7 @@ export default function Historico() {
 
                 const ambiente = avaliacao.ambiente;
                 const riscoPrincipal = obterRiscoPrincipal(resultado.riscos);
-                const primeiroAlerta = resultado.alertas[0];
+                const primeiroAlerta = resultado.alertas?.[0];
 
                 return (
                   <View key={avaliacao.id} style={s.card}>
@@ -359,14 +411,32 @@ export default function Historico() {
                       <Text style={s.alerta}>• {primeiroAlerta}</Text>
                     )}
 
-                    <TouchableOpacity
-                      style={s.btnExportarSessao}
-                      onPress={() => handleExportarSessao(avaliacao)}
-                    >
-                      <Text style={s.btnExportarSessaoText}>
-                        Exportar sessão
-                      </Text>
-                    </TouchableOpacity>
+                    <View style={s.exportarSessao}>
+                      <Text style={s.exportarSessaoLabel}>Exportar sessão</Text>
+                      <View style={s.exportarBotoes}>
+                        <TouchableOpacity
+                          style={[
+                            s.btnExportarSessao,
+                            exportando && s.btnExportarDisabled,
+                          ]}
+                          onPress={() => handleExportarSessao(avaliacao, "csv")}
+                          disabled={!!exportando}
+                        >
+                          <Text style={s.btnExportarSessaoText}>CSV</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[
+                            s.btnExportarSessao,
+                            exportando && s.btnExportarDisabled,
+                          ]}
+                          onPress={() => handleExportarSessao(avaliacao, "pdf")}
+                          disabled={!!exportando}
+                        >
+                          <Text style={s.btnExportarSessaoText}>PDF</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
                   </View>
                 );
               })}
@@ -405,10 +475,27 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
+  btnExportarDisabled: {
+    opacity: 0.55,
+  },
   btnExportarText: {
     color: colors.white,
     fontWeight: "700",
     fontSize: fontSize.sm,
+  },
+  exportarTudo: {
+    alignItems: "flex-end",
+    gap: spacing.xs,
+  },
+  exportarLabel: {
+    color: "#666",
+    fontSize: fontSize.xs,
+    fontWeight: "700",
+  },
+  exportarBotoes: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
   },
   feedbackBox: {
     backgroundColor: "#EAF7F1",
@@ -577,19 +664,27 @@ const s = StyleSheet.create({
     lineHeight: 17,
   },
   btnExportarSessao: {
-    alignSelf: "flex-start",
     borderWidth: 1,
     borderColor: colors.primary,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    marginTop: spacing.sm,
     backgroundColor: "#FFF",
   },
   btnExportarSessaoText: {
     color: colors.primary,
     fontSize: fontSize.sm,
     fontWeight: "800",
+  },
+  exportarSessao: {
+    alignItems: "flex-start",
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  exportarSessaoLabel: {
+    color: "#666",
+    fontSize: fontSize.xs,
+    fontWeight: "700",
   },
   alerta: {
     marginTop: spacing.sm,
