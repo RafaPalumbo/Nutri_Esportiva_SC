@@ -159,11 +159,31 @@ export interface EquipeAtletaApp {
   acceptedAt?: string | null;
 }
 
+export interface AtletaEquipeListItem {
+  id: string;
+  equipeId: string;
+  atletaUserId: string;
+  nomeAtleta?: string;
+  codigoAtleta?: string | null;
+  status: "pendente" | "ativo" | "recusado" | "removido";
+  createdAt?: string;
+  acceptedAt?: string | null;
+}
+
+export interface ConviteEquipe {
+  id: string;
+  equipeId: string;
+  nomeEquipe?: string;
+  descricaoEquipe?: string | null;
+  status: "pendente" | "ativo" | "recusado" | "removido";
+  createdAt?: string;
+}
+
 export interface UsuarioLocal {
   id: string;
   nome: string;
   email: string;
   senha: string;
-  perfil: "nutricionista" | "atleta";
+  perfil: "profissional" | "nutricionista" | "atleta";
   criadoEm: string;
 }

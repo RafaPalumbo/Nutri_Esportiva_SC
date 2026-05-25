@@ -17,6 +17,14 @@ import { colors, fontSize, radius, spacing } from "../theme";
 import { listarAvaliacoesPorAtleta } from "../database";
 import { supabase } from "../lib/supabase";
 
+function labelPerfil(perfil?: string) {
+  if (perfil === "profissional" || perfil === "nutricionista") {
+    return "Profissional";
+  }
+
+  return "Atleta";
+}
+
 export default function Conta() {
   const insets = useSafeAreaInsets();
   const { usuario, token, logout } = useAuth();
@@ -204,7 +212,7 @@ export default function Conta() {
             <Text style={s.email}>{usuario?.email}</Text>
 
             <View style={s.badge}>
-              <Text style={s.badgeText}>{usuario?.perfil}</Text>
+              <Text style={s.badgeText}>{labelPerfil(usuario?.perfil)}</Text>
             </View>
           </View>
 
@@ -327,7 +335,6 @@ const s = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.primary,
     fontWeight: "700",
-    textTransform: "capitalize",
   },
   menu: {
     backgroundColor: colors.white,

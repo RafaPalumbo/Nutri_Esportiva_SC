@@ -49,7 +49,7 @@ const perguntas = [
       "Acontece quando a ingestão de líquidos fica acima da perda estimada. Em alguns contextos, beber líquido demais também pode ser prejudicial, especialmente em sessões longas.",
   },
   {
-    pergunta: "O app substitui nutricionista, médico ou treinador?",
+    pergunta: "O app substitui um profissional de saúde ou treinador?",
     resposta:
       "Não. O DeltaH é uma ferramenta de apoio para registrar dados, calcular estimativas e organizar informações. Recomendações clínicas, nutricionais e esportivas devem ser feitas por profissionais qualificados.",
   },

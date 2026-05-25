@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import type { EquipeApp } from "../types";
+import { buscarMeuPerfil } from "./perfis";
 
 type EquipeRow = {
   id: string;
@@ -53,8 +54,13 @@ export async function criarEquipe(params: {
 }): Promise<EquipeApp> {
   const client = validarSupabase();
   const user = await obterUsuarioAtual();
+  const perfil = await buscarMeuPerfil();
   const nome = params.nome.trim();
   const descricao = params.descricao?.trim() || null;
+
+  if (perfil.tipoPerfil === "atleta") {
+    throw new Error("Você não tem permissão para gerenciar esta equipe.");
+  }
 
   if (!nome) {
     throw new Error("Informe o nome da equipe.");
@@ -138,6 +144,47 @@ export async function listarMinhasEquipes(): Promise<EquipeApp[]> {
       const dataB = b.created_at ? new Date(b.created_at).getTime() : 0;
       return dataB - dataA;
     })
+    .map(mapEquipe);
+}
+
+export async function listarEquipesDoAtleta(): Promise<EquipeApp[]> {
+  const client = validarSupabase();
+  const user = await obterUsuarioAtual();
+
+  const { data: vinculos, error: erroVinculos } = await client
+    .from("equipe_atletas")
+    .select("equipe_id, created_at")
+    .eq("atleta_user_id", user.id)
+    .in("status", ["pendente", "ativo"])
+    .order("created_at", { ascending: false });
+
+  if (erroVinculos) {
+    throw new Error("Não foi possível listar as equipes em que você participa agora.");
+  }
+
+  const equipeIds = Array.from(
+    new Set(
+      (vinculos ?? [])
+        .map((row: { equipe_id?: string | null }) => row.equipe_id)
+        .filter((id): id is string => !!id),
+    ),
+  );
+
+  if (equipeIds.length === 0) return [];
+
+  const { data: equipes, error: erroEquipes } = await client
+    .from("equipes")
+    .select("id, nome, descricao, owner_id, created_at, updated_at")
+    .in("id", equipeIds);
+
+  if (erroEquipes) {
+    throw new Error("Não foi possível carregar as equipes em que você participa agora.");
+  }
+
+  const ordem = new Map(equipeIds.map((id, index) => [id, index]));
+
+  return ((equipes ?? []) as EquipeRow[])
+    .sort((a, b) => (ordem.get(a.id) ?? 0) - (ordem.get(b.id) ?? 0))
     .map(mapEquipe);
 }
 

@@ -26,6 +26,9 @@ import MeuCodigoAtleta from "../screens/MeuCodigoAtleta";
 import Equipes from "../screens/Equipes";
 import CriarEquipe from "../screens/CriarEquipe";
 import DetalheEquipe from "../screens/DetalheEquipe";
+import AdicionarAtletaEquipe from "../screens/AdicionarAtletaEquipe";
+import ConvitesEquipe from "../screens/ConvitesEquipe";
+import HistoricoAtletaEquipe from "../screens/HistoricoAtletaEquipe";
 
 import { useAuth } from "../context/AuthContext";
 import type {
@@ -55,9 +58,15 @@ export type RootStackParamList = {
   LGPD: undefined;
   AtletasEquipes: undefined;
   MeuCodigoAtleta: undefined;
-  Equipes: undefined;
+  Equipes: { modo?: "atleta" | "profissional" } | undefined;
   CriarEquipe: undefined;
-  DetalheEquipe: { equipeId: string };
+  DetalheEquipe: { equipeId: string; modo?: "atleta" | "profissional" };
+  AdicionarAtletaEquipe: { equipeId: string };
+  ConvitesEquipe: undefined;
+  HistoricoAtletaEquipe: {
+    atletaUserId: string;
+    nomeAtleta?: string;
+  };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -161,6 +170,15 @@ export default function AppNavigator() {
             <Stack.Screen name="Equipes" component={Equipes} />
             <Stack.Screen name="CriarEquipe" component={CriarEquipe} />
             <Stack.Screen name="DetalheEquipe" component={DetalheEquipe} />
+            <Stack.Screen
+              name="AdicionarAtletaEquipe"
+              component={AdicionarAtletaEquipe}
+            />
+            <Stack.Screen name="ConvitesEquipe" component={ConvitesEquipe} />
+            <Stack.Screen
+              name="HistoricoAtletaEquipe"
+              component={HistoricoAtletaEquipe}
+            />
             <Stack.Screen
               name="PerguntasFrequentes"
               component={PerguntasFrequentes}

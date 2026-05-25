@@ -44,6 +44,7 @@ async function obterUsuarioAtual() {
 
 function normalizarTipoPerfil(tipo?: string | null): TipoPerfilApp {
   if (tipo === "profissional" || tipo === "ambos") return tipo;
+  if (tipo === "nutricionista") return "profissional";
   return "atleta";
 }
 
@@ -72,6 +73,16 @@ function obterNomeFallback(user: Awaited<ReturnType<typeof obterUsuarioAtual>>) 
   return "Atleta";
 }
 
+function obterTipoPerfilFallback(
+  user: Awaited<ReturnType<typeof obterUsuarioAtual>>,
+): TipoPerfilApp {
+  const tipoMetadata = user.user_metadata?.tipo_perfil ?? user.user_metadata?.perfil;
+
+  return typeof tipoMetadata === "string"
+    ? normalizarTipoPerfil(tipoMetadata)
+    : "atleta";
+}
+
 export async function buscarMeuPerfil(): Promise<PerfilApp> {
   const client = validarSupabase();
   const user = await obterUsuarioAtual();
@@ -94,7 +105,7 @@ export async function buscarMeuPerfil(): Promise<PerfilApp> {
     id: user.id,
     nome: obterNomeFallback(user),
     email: user.email ?? null,
-    tipo_perfil: "atleta",
+    tipo_perfil: obterTipoPerfilFallback(user),
   };
 
   const { data: perfilCriado, error: erroCriacao } = await client

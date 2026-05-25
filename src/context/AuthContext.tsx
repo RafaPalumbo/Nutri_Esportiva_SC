@@ -23,22 +23,34 @@ interface AuthContextData {
     nome: string;
     email: string;
     senha: string;
-    perfil: "nutricionista" | "atleta";
+    perfil: "profissional" | "atleta";
   }) => Promise<{ erro?: string }>;
 }
 
 const AuthContext = createContext<AuthContextData>({} as AuthContextData);
+
+function normalizarPerfilUsuario(perfil: unknown): Usuario["perfil"] {
+  if (perfil === "profissional" || perfil === "nutricionista") {
+    return "profissional";
+  }
+
+  return "atleta";
+}
+
+function normalizarUsuario(usuario: Usuario): Usuario {
+  return {
+    ...usuario,
+    perfil: normalizarPerfilUsuario(usuario.perfil),
+  };
+}
 
 function mapSupabaseUserToUsuario(user: {
   id: string;
   email?: string;
   user_metadata?: Record<string, unknown>;
 }): Usuario {
-  const perfilMeta = user.user_metadata?.perfil;
-  const perfil =
-    perfilMeta === "atleta" || perfilMeta === "nutricionista"
-      ? perfilMeta
-      : "atleta";
+  const perfilMeta = user.user_metadata?.tipo_perfil ?? user.user_metadata?.perfil;
+  const perfil = normalizarPerfilUsuario(perfilMeta);
 
   const nomeMeta = user.user_metadata?.nome;
   const nome =
@@ -154,7 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const payload = decodificarToken(tokenSalvo);
         if (payload) {
           setToken(tokenSalvo);
-          setUsuario(payload.usuario);
+          setUsuario(normalizarUsuario(payload.usuario));
         }
       }
 
@@ -174,7 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const payload = decodificarToken(novoToken);
     if (payload) {
       setToken(novoToken);
-      setUsuario(payload.usuario);
+      setUsuario(normalizarUsuario(payload.usuario));
     }
   }
 
@@ -204,7 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     nome: string;
     email: string;
     senha: string;
-    perfil: "nutricionista" | "atleta";
+    perfil: "profissional" | "atleta";
   }) {
     if (authMode !== "supabase" || !supabase) {
       return { erro: "Auth Supabase não configurado." };
@@ -217,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         data: {
           nome: params.nome.trim(),
           perfil: params.perfil,
+          tipo_perfil: params.perfil,
         },
       },
     });

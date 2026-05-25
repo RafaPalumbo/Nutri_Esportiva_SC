@@ -3,7 +3,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -16,25 +15,55 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import Header from "../components/Header";
 import type { RootStackParamList } from "../navigation";
-import { listarAtletasDaEquipe } from "../services/equipeAtletas";
+import {
+  buscarMeuVinculoNaEquipe,
+  listarAtletasDaEquipe,
+} from "../services/equipeAtletas";
 import { buscarEquipePorId } from "../services/equipes";
+import { buscarMeuPerfil } from "../services/perfis";
 import { colors, fontSize, radius, spacing } from "../theme";
-import type { EquipeApp, EquipeAtletaApp } from "../types";
+import type { AtletaEquipeListItem, EquipeApp, PerfilApp } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "DetalheEquipe">;
 
-const statusLabel: Record<EquipeAtletaApp["status"], string> = {
-  pendente: "Pendente",
-  ativo: "Ativo",
-  recusado: "Recusado",
-  removido: "Removido",
+const statusLabel: Record<AtletaEquipeListItem["status"], string> = {
+  pendente: "pendente",
+  ativo: "ativo",
+  recusado: "recusado",
+  removido: "removido",
 };
+
+const statusStyle: Record<AtletaEquipeListItem["status"], object> = {
+  pendente: { backgroundColor: "#FFF8E1" },
+  ativo: { backgroundColor: "#E8F5E9" },
+  recusado: { backgroundColor: "#FFF4F4" },
+  removido: { backgroundColor: "#F1F1F1" },
+};
+
+const statusTextStyle: Record<AtletaEquipeListItem["status"], object> = {
+  pendente: { color: "#8A5A00" },
+  ativo: { color: "#1B5E20" },
+  recusado: { color: colors.primary },
+  removido: { color: "#666" },
+};
+
+function resolverModo(
+  perfil: PerfilApp | null,
+  modoParam?: "atleta" | "profissional",
+) {
+  if (!perfil) return "atleta";
+  if (perfil.tipoPerfil === "atleta") return "atleta";
+  if (perfil.tipoPerfil === "profissional") return "profissional";
+  return modoParam ?? "profissional";
+}
 
 export default function DetalheEquipe({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { equipeId } = route.params;
   const [equipe, setEquipe] = useState<EquipeApp | null>(null);
-  const [atletas, setAtletas] = useState<EquipeAtletaApp[]>([]);
+  const [atletas, setAtletas] = useState<AtletaEquipeListItem[]>([]);
+  const [perfil, setPerfil] = useState<PerfilApp | null>(null);
+  const [meuVinculo, setMeuVinculo] = useState<AtletaEquipeListItem | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -43,13 +72,25 @@ export default function DetalheEquipe({ navigation, route }: Props) {
     setErro(null);
 
     try {
-      const [equipeEncontrada, vinculos] = await Promise.all([
+      const [equipeEncontrada, perfilEncontrado] = await Promise.all([
         buscarEquipePorId(equipeId),
-        listarAtletasDaEquipe(equipeId),
+        buscarMeuPerfil(),
       ]);
+      const modoAtual = resolverModo(perfilEncontrado, route.params.modo);
+
+      let vinculos: AtletaEquipeListItem[] = [];
+      let vinculoUsuario: AtletaEquipeListItem | null = null;
+
+      if (modoAtual === "atleta") {
+        vinculoUsuario = await buscarMeuVinculoNaEquipe(equipeId);
+      } else {
+        vinculos = await listarAtletasDaEquipe(equipeId);
+      }
 
       setEquipe(equipeEncontrada);
+      setPerfil(perfilEncontrado);
       setAtletas(vinculos);
+      setMeuVinculo(vinculoUsuario);
     } catch (e) {
       setErro(
         e instanceof Error
@@ -59,7 +100,7 @@ export default function DetalheEquipe({ navigation, route }: Props) {
     } finally {
       setCarregando(false);
     }
-  }, [equipeId]);
+  }, [equipeId, route.params.modo]);
 
   useFocusEffect(
     useCallback(() => {
@@ -67,12 +108,8 @@ export default function DetalheEquipe({ navigation, route }: Props) {
     }, [carregarDetalhe]),
   );
 
-  function avisarEmBreve() {
-    Alert.alert(
-      "Em breve",
-      "A inclusão de atletas pela tela ficará disponível em uma próxima etapa.",
-    );
-  }
+  const modo = resolverModo(perfil, route.params.modo);
+  const isModoAtleta = modo === "atleta";
 
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
@@ -113,36 +150,102 @@ export default function DetalheEquipe({ navigation, route }: Props) {
                 )}
               </View>
 
-              <View style={s.sectionHeader}>
-                <Text style={s.sectionTitulo}>Atletas</Text>
-                <TouchableOpacity
-                  style={s.btnSecundario}
-                  onPress={avisarEmBreve}
-                  activeOpacity={0.86}
-                >
-                  <Ionicons name="add" size={18} color={colors.primary} />
-                  <Text style={s.btnSecundarioText}>Adicionar por código</Text>
-                </TouchableOpacity>
-              </View>
-
-              {atletas.length === 0 ? (
-                <View style={s.estadoCard}>
-                  <Text style={s.estadoTitulo}>
-                    Nenhum atleta vinculado a esta equipe ainda.
-                  </Text>
+              {isModoAtleta ? (
+                <View style={s.card}>
+                  <Text style={s.sectionTitulo}>Seu vínculo</Text>
+                  {meuVinculo ? (
+                    <View style={s.vinculoLinha}>
+                      <Text style={s.vinculoTexto}>Status do vínculo</Text>
+                      <View
+                        style={[s.statusBadge, statusStyle[meuVinculo.status]]}
+                      >
+                        <Text
+                          style={[
+                            s.statusText,
+                            statusTextStyle[meuVinculo.status],
+                          ]}
+                        >
+                          {statusLabel[meuVinculo.status]}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : (
+                    <Text style={s.descricao}>
+                      Você não possui vínculo ativo com esta equipe.
+                    </Text>
+                  )}
                 </View>
               ) : (
-                atletas.map((vinculo) => (
-                  <View key={vinculo.id} style={s.atletaCard}>
-                    <View style={s.atletaInfo}>
-                      <Text style={s.atletaNome}>Atleta</Text>
-                      <Text style={s.atletaId}>{vinculo.atletaUserId}</Text>
-                    </View>
-                    <View style={s.statusBadge}>
-                      <Text style={s.statusText}>{statusLabel[vinculo.status]}</Text>
-                    </View>
+                <>
+                  <View style={s.sectionHeader}>
+                    <Text style={s.sectionTitulo}>Atletas da equipe</Text>
+                    <TouchableOpacity
+                      style={s.btnSecundario}
+                      onPress={() =>
+                        navigation.navigate("AdicionarAtletaEquipe", { equipeId })
+                      }
+                      activeOpacity={0.86}
+                    >
+                      <Ionicons name="add" size={18} color={colors.primary} />
+                      <Text style={s.btnSecundarioText}>Adicionar atleta</Text>
+                    </TouchableOpacity>
                   </View>
-                ))
+
+                  {atletas.length === 0 ? (
+                    <View style={s.estadoCard}>
+                      <Text style={s.estadoTitulo}>
+                        Nenhum atleta vinculado ainda.
+                      </Text>
+                    </View>
+                  ) : (
+                    atletas.map((vinculo) => (
+                      <View key={vinculo.id} style={s.atletaCard}>
+                        <View style={s.atletaLinha}>
+                          <View style={s.atletaInfo}>
+                            <Text style={s.atletaNome}>
+                              {vinculo.nomeAtleta ?? "Atleta"}
+                            </Text>
+                            <Text style={s.atletaId}>
+                              {vinculo.codigoAtleta ?? "Código indisponível"}
+                            </Text>
+                          </View>
+                          <View
+                            style={[s.statusBadge, statusStyle[vinculo.status]]}
+                          >
+                            <Text
+                              style={[
+                                s.statusText,
+                                statusTextStyle[vinculo.status],
+                              ]}
+                            >
+                              {statusLabel[vinculo.status]}
+                            </Text>
+                          </View>
+                        </View>
+
+                        {vinculo.status === "ativo" ? (
+                          <TouchableOpacity
+                            style={s.btnHistorico}
+                            onPress={() =>
+                              navigation.navigate("HistoricoAtletaEquipe", {
+                                atletaUserId: vinculo.atletaUserId,
+                                nomeAtleta: vinculo.nomeAtleta,
+                              })
+                            }
+                            activeOpacity={0.86}
+                          >
+                            <Ionicons
+                              name="time-outline"
+                              size={18}
+                              color={colors.white}
+                            />
+                            <Text style={s.btnHistoricoText}>Ver histórico</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+                    ))
+                  )}
+                </>
               )}
             </>
           ) : null}
@@ -231,13 +334,15 @@ const s = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.md,
     marginBottom: spacing.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
     elevation: 2,
     shadowColor: "#000",
     shadowOpacity: 0.06,
     shadowRadius: 5,
+  },
+  atletaLinha: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
   },
   atletaInfo: {
     flex: 1,
@@ -262,6 +367,33 @@ const s = StyleSheet.create({
   statusText: {
     color: colors.primary,
     fontSize: fontSize.xs,
+    fontWeight: "800",
+  },
+  vinculoLinha: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  vinculoTexto: {
+    color: colors.text,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+  },
+  btnHistorico: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    marginTop: spacing.md,
+  },
+  btnHistoricoText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
     fontWeight: "800",
   },
   estadoCard: {

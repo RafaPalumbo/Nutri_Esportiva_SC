@@ -71,7 +71,7 @@ export default function Login({ navigation, route }: Props) {
           id: "1",
           nome: "Rafael",
           email: "admin@deltah.com",
-          perfil: "nutricionista" as const,
+          perfil: "profissional" as const,
         };
       } else {
         const usuarioLocal = autenticarUsuarioLocal(email, senha);

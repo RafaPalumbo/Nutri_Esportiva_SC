@@ -15,15 +15,27 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import Header from "../components/Header";
 import type { RootStackParamList } from "../navigation";
-import { listarMinhasEquipes } from "../services/equipes";
+import { listarEquipesDoAtleta, listarMinhasEquipes } from "../services/equipes";
+import { buscarMeuPerfil } from "../services/perfis";
 import { colors, fontSize, radius, spacing } from "../theme";
-import type { EquipeApp } from "../types";
+import type { EquipeApp, PerfilApp } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Equipes">;
 
-export default function Equipes({ navigation }: Props) {
+function resolverModo(
+  perfil: PerfilApp | null,
+  modoParam?: "atleta" | "profissional",
+) {
+  if (!perfil) return "atleta";
+  if (perfil.tipoPerfil === "atleta") return "atleta";
+  if (perfil.tipoPerfil === "profissional") return "profissional";
+  return modoParam ?? "profissional";
+}
+
+export default function Equipes({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const [equipes, setEquipes] = useState<EquipeApp[]>([]);
+  const [perfil, setPerfil] = useState<PerfilApp | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -32,7 +44,14 @@ export default function Equipes({ navigation }: Props) {
     setErro(null);
 
     try {
-      const minhasEquipes = await listarMinhasEquipes();
+      const meuPerfil = await buscarMeuPerfil();
+      const modoAtual = resolverModo(meuPerfil, route.params?.modo);
+      const minhasEquipes =
+        modoAtual === "atleta"
+          ? await listarEquipesDoAtleta()
+          : await listarMinhasEquipes();
+
+      setPerfil(meuPerfil);
       setEquipes(minhasEquipes);
     } catch (e) {
       setErro(
@@ -43,7 +62,7 @@ export default function Equipes({ navigation }: Props) {
     } finally {
       setCarregando(false);
     }
-  }, []);
+  }, [route.params?.modo]);
 
   useFocusEffect(
     useCallback(() => {
@@ -51,9 +70,19 @@ export default function Equipes({ navigation }: Props) {
     }, [carregarEquipes]),
   );
 
+  const modo = resolverModo(perfil, route.params?.modo);
+  const isModoAtleta = modo === "atleta";
+  const titulo = isModoAtleta ? "Equipes em que participo" : "Minhas equipes";
+  const subtitulo = isModoAtleta
+    ? "Acompanhe equipes às quais seu perfil está vinculado."
+    : "Crie e acesse equipes profissionais.";
+  const mensagemVazio = isModoAtleta
+    ? "Você ainda não participa de nenhuma equipe."
+    : "Você ainda não criou nenhuma equipe.";
+
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
-      <Header titulo="Minhas equipes" />
+      <Header titulo={titulo} />
 
       <ScrollView
         contentContainerStyle={[
@@ -65,17 +94,19 @@ export default function Equipes({ navigation }: Props) {
         <View style={s.container}>
           <View style={s.topo}>
             <View style={s.topoTexto}>
-              <Text style={s.titulo}>Minhas equipes</Text>
-              <Text style={s.subtitulo}>Crie e acesse equipes profissionais.</Text>
+              <Text style={s.titulo}>{titulo}</Text>
+              <Text style={s.subtitulo}>{subtitulo}</Text>
             </View>
-            <TouchableOpacity
-              style={s.btnCriar}
-              onPress={() => navigation.navigate("CriarEquipe")}
-              activeOpacity={0.86}
-            >
-              <Ionicons name="add" size={20} color={colors.white} />
-              <Text style={s.btnCriarText}>Criar equipe</Text>
-            </TouchableOpacity>
+            {!isModoAtleta ? (
+              <TouchableOpacity
+                style={s.btnCriar}
+                onPress={() => navigation.navigate("CriarEquipe")}
+                activeOpacity={0.86}
+              >
+                <Ionicons name="add" size={20} color={colors.white} />
+                <Text style={s.btnCriarText}>Criar equipe</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           {carregando ? (
@@ -97,14 +128,16 @@ export default function Equipes({ navigation }: Props) {
           ) : equipes.length === 0 ? (
             <View style={s.estadoCard}>
               <Ionicons name="people-outline" size={34} color={colors.primary} />
-              <Text style={s.estadoTitulo}>Você ainda não criou nenhuma equipe.</Text>
-              <TouchableOpacity
-                style={s.btnPrimario}
-                onPress={() => navigation.navigate("CriarEquipe")}
-                activeOpacity={0.86}
-              >
-                <Text style={s.btnPrimarioText}>Criar equipe</Text>
-              </TouchableOpacity>
+              <Text style={s.estadoTitulo}>{mensagemVazio}</Text>
+              {!isModoAtleta ? (
+                <TouchableOpacity
+                  style={s.btnPrimario}
+                  onPress={() => navigation.navigate("CriarEquipe")}
+                  activeOpacity={0.86}
+                >
+                  <Text style={s.btnPrimarioText}>Criar equipe</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           ) : (
             equipes.map((equipe) => (
@@ -112,7 +145,10 @@ export default function Equipes({ navigation }: Props) {
                 key={equipe.id}
                 style={s.card}
                 onPress={() =>
-                  navigation.navigate("DetalheEquipe", { equipeId: equipe.id })
+                  navigation.navigate("DetalheEquipe", {
+                    equipeId: equipe.id,
+                    modo,
+                  })
                 }
                 activeOpacity={0.86}
               >

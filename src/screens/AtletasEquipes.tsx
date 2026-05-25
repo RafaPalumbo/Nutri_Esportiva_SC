@@ -1,6 +1,8 @@
-import React from "react";
+import React, { useCallback, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect } from "@react-navigation/native";
 import {
+  ActivityIndicator,
   Platform,
   ScrollView,
   StyleSheet,
@@ -13,12 +15,73 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import Header from "../components/Header";
 import type { RootStackParamList } from "../navigation";
+import { buscarMeuPerfil } from "../services/perfis";
 import { colors, fontSize, radius, spacing } from "../theme";
+import type { PerfilApp } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "AtletasEquipes">;
 
 export default function AtletasEquipes({ navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const [perfil, setPerfil] = useState<PerfilApp | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const carregarPerfil = useCallback(async () => {
+    setCarregando(true);
+    setErro(null);
+
+    try {
+      const meuPerfil = await buscarMeuPerfil();
+      setPerfil(meuPerfil);
+    } catch (e) {
+      setErro(
+        e instanceof Error
+          ? e.message
+          : "Não foi possível carregar seu perfil agora.",
+      );
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      carregarPerfil();
+    }, [carregarPerfil]),
+  );
+
+  const tipoPerfil = perfil?.tipoPerfil ?? "atleta";
+  const temAreaAtleta = tipoPerfil === "atleta" || tipoPerfil === "ambos";
+  const temAreaProfissional =
+    tipoPerfil === "profissional" || tipoPerfil === "ambos";
+
+  function renderCard(params: {
+    icon: keyof typeof Ionicons.glyphMap;
+    titulo: string;
+    texto: string;
+    botao: string;
+    onPress: () => void;
+  }) {
+    return (
+      <View style={s.card}>
+        <View style={s.cardHeader}>
+          <View style={s.iconBox}>
+            <Ionicons name={params.icon} size={24} color={colors.primary} />
+          </View>
+          <Text style={s.cardTitulo}>{params.titulo}</Text>
+        </View>
+        <Text style={s.cardTexto}>{params.texto}</Text>
+        <TouchableOpacity
+          style={s.btnPrimario}
+          onPress={params.onPress}
+          activeOpacity={0.86}
+        >
+          <Text style={s.btnPrimarioText}>{params.botao}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
@@ -37,61 +100,77 @@ export default function AtletasEquipes({ navigation }: Props) {
             Organize vínculos entre atletas e profissionais em uma área dedicada.
           </Text>
 
-          <View style={s.card}>
-            <View style={s.cardHeader}>
-              <View style={s.iconBox}>
-                <Ionicons name="barcode-outline" size={24} color={colors.primary} />
-              </View>
-              <Text style={s.cardTitulo}>Meu código de atleta</Text>
+          {carregando ? (
+            <View style={s.estadoCard}>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={s.estadoTexto}>Carregando perfil...</Text>
             </View>
-            <Text style={s.cardTexto}>
-              Compartilhe seu código com um profissional para permitir vínculo com
-              uma equipe.
-            </Text>
-            <TouchableOpacity
-              style={s.btnPrimario}
-              onPress={() => navigation.navigate("MeuCodigoAtleta")}
-              activeOpacity={0.86}
-            >
-              <Text style={s.btnPrimarioText}>Ver meu código</Text>
-            </TouchableOpacity>
-          </View>
+          ) : erro ? (
+            <View style={s.estadoCard}>
+              <Text style={s.erroTexto}>{erro}</Text>
+              <TouchableOpacity
+                style={s.btnPrimario}
+                onPress={carregarPerfil}
+                activeOpacity={0.86}
+              >
+                <Text style={s.btnPrimarioText}>Tentar novamente</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <>
+              {temAreaAtleta ? (
+                <>
+                  {tipoPerfil === "ambos" ? (
+                    <Text style={s.sectionTitulo}>Área do atleta</Text>
+                  ) : null}
 
-          <View style={s.card}>
-            <View style={s.cardHeader}>
-              <View style={s.iconBox}>
-                <Ionicons name="people-outline" size={24} color={colors.primary} />
-              </View>
-              <Text style={s.cardTitulo}>Minhas equipes</Text>
-            </View>
-            <Text style={s.cardTexto}>Crie e gerencie equipes profissionais.</Text>
-            <TouchableOpacity
-              style={s.btnPrimario}
-              onPress={() => navigation.navigate("Equipes")}
-              activeOpacity={0.86}
-            >
-              <Text style={s.btnPrimarioText}>Abrir equipes</Text>
-            </TouchableOpacity>
-          </View>
+                  {renderCard({
+                    icon: "barcode-outline",
+                    titulo: "Meu código de atleta",
+                    texto:
+                      "Compartilhe seu código com um profissional para permitir vínculo com uma equipe.",
+                    botao: "Ver meu código",
+                    onPress: () => navigation.navigate("MeuCodigoAtleta"),
+                  })}
 
-          <View style={s.card}>
-            <View style={s.cardHeader}>
-              <View style={s.iconBox}>
-                <Ionicons
-                  name="mail-unread-outline"
-                  size={24}
-                  color={colors.primary}
-                />
-              </View>
-              <Text style={s.cardTitulo}>Convites recebidos</Text>
-            </View>
-            <Text style={s.cardTexto}>
-              Em breve, você poderá gerenciar convites recebidos por equipes.
-            </Text>
-            <View style={s.badge}>
-              <Text style={s.badgeText}>Em breve</Text>
-            </View>
-          </View>
+                  {renderCard({
+                    icon: "mail-unread-outline",
+                    titulo: "Convites recebidos",
+                    texto:
+                      "Veja solicitações pendentes e confirme seus vínculos com equipes.",
+                    botao: "Ver convites",
+                    onPress: () => navigation.navigate("ConvitesEquipe"),
+                  })}
+
+                  {renderCard({
+                    icon: "people-outline",
+                    titulo: "Equipes em que participo",
+                    texto: "Acompanhe as equipes às quais seu perfil está vinculado.",
+                    botao: "Abrir equipes",
+                    onPress: () =>
+                      navigation.navigate("Equipes", { modo: "atleta" }),
+                  })}
+                </>
+              ) : null}
+
+              {temAreaProfissional ? (
+                <>
+                  {tipoPerfil === "ambos" ? (
+                    <Text style={s.sectionTitulo}>Área do profissional</Text>
+                  ) : null}
+
+                  {renderCard({
+                    icon: "people-outline",
+                    titulo: "Minhas equipes",
+                    texto: "Crie e gerencie equipes profissionais.",
+                    botao: "Abrir equipes",
+                    onPress: () =>
+                      navigation.navigate("Equipes", { modo: "profissional" }),
+                  })}
+                </>
+              ) : null}
+            </>
+          )}
 
           <View style={s.voltarContainer}>
             <TouchableOpacity
@@ -181,17 +260,33 @@ const s = StyleSheet.create({
     fontSize: fontSize.sm,
     fontWeight: "800",
   },
-  badge: {
-    alignSelf: "flex-start",
-    backgroundColor: colors.background,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  badgeText: {
-    color: colors.primary,
-    fontSize: fontSize.xs,
+  sectionTitulo: {
+    color: colors.text,
+    fontSize: fontSize.lg,
     fontWeight: "800",
+    marginBottom: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  estadoCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    alignItems: "center",
+    gap: spacing.sm,
+    elevation: 2,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 5,
+  },
+  estadoTexto: {
+    color: "#555",
+    fontSize: fontSize.sm,
+  },
+  erroTexto: {
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    lineHeight: 21,
+    textAlign: "center",
   },
   voltarContainer: {
     alignItems: "center",

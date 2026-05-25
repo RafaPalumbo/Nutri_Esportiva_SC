@@ -7,7 +7,7 @@ export interface Usuario {
   id: string;
   nome: string;
   email: string;
-  perfil: "nutricionista" | "atleta";
+  perfil: "profissional" | "nutricionista" | "atleta";
 }
 
 export interface TokenPayload {
