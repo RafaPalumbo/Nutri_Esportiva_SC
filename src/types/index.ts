@@ -122,6 +122,43 @@ export interface Equipe {
   esporte: string;
 }
 
+export type TipoPerfilApp = "atleta" | "profissional" | "ambos";
+
+export interface PerfilApp {
+  id: string;
+  nome: string;
+  email?: string | null;
+  tipoPerfil: TipoPerfilApp;
+  codigoAtleta?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface EquipeApp {
+  id: string;
+  nome: string;
+  descricao?: string | null;
+  ownerId: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type StatusVinculoEquipe =
+  | "pendente"
+  | "ativo"
+  | "recusado"
+  | "removido";
+
+export interface EquipeAtletaApp {
+  id: string;
+  equipeId: string;
+  atletaUserId: string;
+  adicionadoPor: string;
+  status: StatusVinculoEquipe;
+  createdAt?: string;
+  acceptedAt?: string | null;
+}
+
 export interface UsuarioLocal {
   id: string;
   nome: string;
