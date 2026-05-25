@@ -4,6 +4,7 @@ import type {
   ConviteEquipe,
   StatusVinculoEquipe,
 } from "../types";
+import { registrarAuditLog } from "./auditLogs";
 import { buscarMeuPerfil } from "./perfis";
 
 export type AtletaEncontradoPorCodigo = {
@@ -11,6 +12,10 @@ export type AtletaEncontradoPorCodigo = {
   nome: string;
   codigoAtleta: string;
 };
+
+export const CONSENTIMENTO_EQUIPE_VERSAO = "v1.0";
+export const CONSENTIMENTO_EQUIPE_TEXTO =
+  "Ao aceitar este convite, você autoriza os profissionais vinculados a esta equipe a visualizarem seus registros e histórico de hidratação no DeltaH. Você poderá sair da equipe ou solicitar remoção do vínculo futuramente.";
 
 type EquipeAtletaRow = {
   id: string;
@@ -20,6 +25,9 @@ type EquipeAtletaRow = {
   status?: string | null;
   created_at?: string | null;
   accepted_at?: string | null;
+  consent_version?: string | null;
+  consent_text?: string | null;
+  consent_accepted_at?: string | null;
 };
 
 type PerfilResumoRow = {
@@ -90,6 +98,9 @@ function mapEquipeAtleta(
     status: normalizarStatus(row.status),
     createdAt: row.created_at ?? undefined,
     acceptedAt: row.accepted_at ?? null,
+    consentVersion: row.consent_version ?? null,
+    consentText: row.consent_text ?? null,
+    consentAcceptedAt: row.consent_accepted_at ?? null,
   };
 }
 
@@ -154,7 +165,7 @@ export async function listarAtletasDaEquipe(
   const { data, error } = await client
     .from("equipe_atletas")
     .select(
-      "id, equipe_id, atleta_user_id, adicionado_por, status, created_at, accepted_at",
+      "id, equipe_id, atleta_user_id, adicionado_por, status, created_at, accepted_at, consent_version, consent_text, consent_accepted_at",
     )
     .eq("equipe_id", equipeId)
     .order("created_at", { ascending: false });
@@ -206,7 +217,7 @@ export async function adicionarAtletaPorCodigo(
       status: "pendente",
     })
     .select(
-      "id, equipe_id, atleta_user_id, adicionado_por, status, created_at, accepted_at",
+      "id, equipe_id, atleta_user_id, adicionado_por, status, created_at, accepted_at, consent_version, consent_text, consent_accepted_at",
     )
     .single();
 
@@ -236,7 +247,7 @@ export async function buscarMeuVinculoNaEquipe(
   const { data, error } = await client
     .from("equipe_atletas")
     .select(
-      "id, equipe_id, atleta_user_id, adicionado_por, status, created_at, accepted_at",
+      "id, equipe_id, atleta_user_id, adicionado_por, status, created_at, accepted_at, consent_version, consent_text, consent_accepted_at",
     )
     .eq("equipe_id", equipeId)
     .eq("atleta_user_id", user.id)
@@ -255,13 +266,15 @@ export async function listarConvitesRecebidos(): Promise<ConviteEquipe[]> {
 
   const { data, error } = await client
     .from("equipe_atletas")
-    .select("id, equipe_id, atleta_user_id, status, created_at, accepted_at")
+    .select(
+      "id, equipe_id, atleta_user_id, status, created_at, accepted_at, consent_version, consent_text, consent_accepted_at",
+    )
     .eq("atleta_user_id", user.id)
     .eq("status", "pendente")
     .order("created_at", { ascending: false });
 
   if (error) {
-    throw new Error("Não foi possível carregar seus convites agora.");
+    throw new Error("Não foi possível carregar os convites.");
   }
 
   const convites = (data ?? []) as EquipeAtletaRow[];
@@ -298,12 +311,16 @@ export async function listarConvitesRecebidos(): Promise<ConviteEquipe[]> {
 export async function aceitarConviteEquipe(vinculoId: string): Promise<void> {
   const client = validarSupabase();
   const user = await obterUsuarioAtual();
+  const agora = new Date().toISOString();
 
   const { data, error } = await client
     .from("equipe_atletas")
     .update({
       status: "ativo",
-      accepted_at: new Date().toISOString(),
+      accepted_at: agora,
+      consent_version: CONSENTIMENTO_EQUIPE_VERSAO,
+      consent_text: CONSENTIMENTO_EQUIPE_TEXTO,
+      consent_accepted_at: agora,
     })
     .eq("id", vinculoId)
     .eq("atleta_user_id", user.id)
@@ -311,7 +328,7 @@ export async function aceitarConviteEquipe(vinculoId: string): Promise<void> {
     .maybeSingle();
 
   if (error) {
-    throw new Error("Não foi possível aceitar este convite agora.");
+    throw new Error("Não foi possível registrar o consentimento agora.");
   }
 
   if (!data) {
@@ -340,4 +357,34 @@ export async function recusarConviteEquipe(vinculoId: string): Promise<void> {
   if (!data) {
     throw new Error("Convite não encontrado para o usuário logado.");
   }
+}
+
+export async function sairDaEquipe(vinculoId: string): Promise<void> {
+  const client = validarSupabase();
+  const user = await obterUsuarioAtual();
+
+  const { data, error } = await client
+    .from("equipe_atletas")
+    .update({
+      status: "removido",
+    })
+    .eq("id", vinculoId)
+    .eq("atleta_user_id", user.id)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    console.error("[EquipeAtletas] sairDaEquipe:", error);
+    throw new Error("Não foi possível sair da equipe agora.");
+  }
+
+  if (!data) {
+    throw new Error("Não foi possível sair da equipe agora.");
+  }
+
+  await registrarAuditLog({
+    action: "atleta_saiu_da_equipe",
+    targetType: "equipe_atleta",
+    targetId: vinculoId,
+  });
 }

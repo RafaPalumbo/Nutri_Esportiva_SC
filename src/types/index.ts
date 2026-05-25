@@ -157,6 +157,9 @@ export interface EquipeAtletaApp {
   status: StatusVinculoEquipe;
   createdAt?: string;
   acceptedAt?: string | null;
+  consentVersion?: string | null;
+  consentText?: string | null;
+  consentAcceptedAt?: string | null;
 }
 
 export interface AtletaEquipeListItem {
@@ -168,6 +171,9 @@ export interface AtletaEquipeListItem {
   status: "pendente" | "ativo" | "recusado" | "removido";
   createdAt?: string;
   acceptedAt?: string | null;
+  consentVersion?: string | null;
+  consentText?: string | null;
+  consentAcceptedAt?: string | null;
 }
 
 export interface ConviteEquipe {
@@ -177,6 +183,13 @@ export interface ConviteEquipe {
   descricaoEquipe?: string | null;
   status: "pendente" | "ativo" | "recusado" | "removido";
   createdAt?: string;
+}
+
+export interface AuditLogParams {
+  action: string;
+  targetType?: string;
+  targetId?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface UsuarioLocal {

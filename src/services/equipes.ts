@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import type { EquipeApp } from "../types";
+import { registrarAuditLog } from "./auditLogs";
 import { buscarMeuPerfil } from "./perfis";
 
 type EquipeRow = {
@@ -203,4 +204,32 @@ export async function buscarEquipePorId(id: string): Promise<EquipeApp> {
   }
 
   return mapEquipe(data as EquipeRow);
+}
+
+export async function excluirEquipe(equipeId: string): Promise<void> {
+  const client = validarSupabase();
+  const user = await obterUsuarioAtual();
+
+  const { data, error } = await client
+    .from("equipes")
+    .delete()
+    .eq("id", equipeId)
+    .eq("owner_id", user.id)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    console.error("[Equipes] excluirEquipe:", error);
+    throw new Error("Não foi possível excluir a equipe agora.");
+  }
+
+  if (!data) {
+    throw new Error("Não foi possível excluir a equipe agora.");
+  }
+
+  await registrarAuditLog({
+    action: "equipe_excluida",
+    targetType: "equipe",
+    targetId: equipeId,
+  });
 }

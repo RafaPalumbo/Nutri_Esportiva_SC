@@ -18,6 +18,7 @@ import Header from "../components/Header";
 import type { RootStackParamList } from "../navigation";
 import {
   aceitarConviteEquipe,
+  CONSENTIMENTO_EQUIPE_TEXTO,
   listarConvitesRecebidos,
   recusarConviteEquipe,
 } from "../services/equipeAtletas";
@@ -55,7 +56,7 @@ export default function ConvitesEquipe({ navigation }: Props) {
       setErro(
         e instanceof Error
           ? e.message
-          : "Não foi possível carregar seus convites agora.",
+          : "Não foi possível carregar os convites.",
       );
     } finally {
       setCarregando(false);
@@ -68,7 +69,23 @@ export default function ConvitesEquipe({ navigation }: Props) {
     }, [carregarConvites]),
   );
 
-  async function aceitarConvite(vinculoId: string) {
+  function aceitarConvite(vinculoId: string) {
+    if (processandoId) return;
+
+    Alert.alert(
+      "Consentimento de acesso aos dados",
+      CONSENTIMENTO_EQUIPE_TEXTO,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Aceitar e autorizar",
+          onPress: () => confirmarAceiteConvite(vinculoId),
+        },
+      ],
+    );
+  }
+
+  async function confirmarAceiteConvite(vinculoId: string) {
     if (processandoId) return;
 
     setProcessandoId(vinculoId);
@@ -81,14 +98,29 @@ export default function ConvitesEquipe({ navigation }: Props) {
     } catch (e) {
       Alert.alert(
         "Erro ao aceitar convite",
-        e instanceof Error ? e.message : "Não foi possível aceitar este convite agora.",
+        e instanceof Error
+          ? e.message
+          : "Não foi possível registrar o consentimento agora.",
       );
     } finally {
       setProcessandoId(null);
     }
   }
 
-  async function recusarConvite(vinculoId: string) {
+  function recusarConvite(vinculoId: string) {
+    if (processandoId) return;
+
+    Alert.alert("Recusar convite", "Deseja recusar este convite?", [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Recusar",
+        style: "destructive",
+        onPress: () => confirmarRecusaConvite(vinculoId),
+      },
+    ]);
+  }
+
+  async function confirmarRecusaConvite(vinculoId: string) {
     if (processandoId) return;
 
     setProcessandoId(vinculoId);
@@ -101,7 +133,9 @@ export default function ConvitesEquipe({ navigation }: Props) {
     } catch (e) {
       Alert.alert(
         "Erro ao recusar convite",
-        e instanceof Error ? e.message : "Não foi possível recusar este convite agora.",
+        e instanceof Error
+          ? e.message
+          : "Não foi possível recusar este convite agora.",
       );
     } finally {
       setProcessandoId(null);

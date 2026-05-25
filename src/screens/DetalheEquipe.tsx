@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -18,9 +19,11 @@ import type { RootStackParamList } from "../navigation";
 import {
   buscarMeuVinculoNaEquipe,
   listarAtletasDaEquipe,
+  sairDaEquipe,
 } from "../services/equipeAtletas";
-import { buscarEquipePorId } from "../services/equipes";
+import { buscarEquipePorId, excluirEquipe } from "../services/equipes";
 import { buscarMeuPerfil } from "../services/perfis";
+import { useAuth } from "../context/AuthContext";
 import { colors, fontSize, radius, spacing } from "../theme";
 import type { AtletaEquipeListItem, EquipeApp, PerfilApp } from "../types";
 
@@ -57,8 +60,40 @@ function resolverModo(
   return modoParam ?? "profissional";
 }
 
+function confirmarAcaoWebOuMobile(
+  titulo: string,
+  mensagem: string,
+  textoConfirmar: string,
+  onConfirmar: () => void,
+) {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    const ok = window.confirm(`${titulo}\n\n${mensagem}`);
+    if (ok) onConfirmar();
+    return;
+  }
+
+  Alert.alert(titulo, mensagem, [
+    { text: "Cancelar", style: "cancel" },
+    {
+      text: textoConfirmar,
+      style: "destructive",
+      onPress: onConfirmar,
+    },
+  ]);
+}
+
+function mostrarMensagemWebOuMobile(titulo: string, mensagem: string) {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    window.alert(mensagem);
+    return;
+  }
+
+  Alert.alert(titulo, mensagem);
+}
+
 export default function DetalheEquipe({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
+  const { usuario } = useAuth();
   const { equipeId } = route.params;
   const [equipe, setEquipe] = useState<EquipeApp | null>(null);
   const [atletas, setAtletas] = useState<AtletaEquipeListItem[]>([]);
@@ -66,6 +101,7 @@ export default function DetalheEquipe({ navigation, route }: Props) {
   const [meuVinculo, setMeuVinculo] = useState<AtletaEquipeListItem | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
+  const [processandoAcao, setProcessandoAcao] = useState(false);
 
   const carregarDetalhe = useCallback(async () => {
     setCarregando(true);
@@ -110,6 +146,85 @@ export default function DetalheEquipe({ navigation, route }: Props) {
 
   const modo = resolverModo(perfil, route.params.modo);
   const isModoAtleta = modo === "atleta";
+  const podeSairDaEquipe =
+    isModoAtleta &&
+    (meuVinculo?.status === "ativo" || meuVinculo?.status === "pendente");
+  const podeExcluirEquipe =
+    !isModoAtleta &&
+    !!equipe &&
+    !!usuario?.id &&
+    equipe.ownerId === usuario.id &&
+    (perfil?.tipoPerfil === "profissional" || perfil?.tipoPerfil === "ambos");
+
+  function confirmarSairDaEquipe() {
+    if (processandoAcao) return;
+
+    confirmarAcaoWebOuMobile(
+      "Sair da equipe",
+      "Deseja sair desta equipe? O profissional não poderá mais acessar seus registros por esta equipe.",
+      "Sair",
+      executarSairDaEquipe,
+    );
+  }
+
+  async function executarSairDaEquipe() {
+    if (!meuVinculo?.id) {
+      mostrarMensagemWebOuMobile(
+        "Erro",
+        "Não foi possível identificar seu vínculo com esta equipe.",
+      );
+      return;
+    }
+
+    try {
+      setProcessandoAcao(true);
+      await sairDaEquipe(meuVinculo.id);
+
+      mostrarMensagemWebOuMobile("Sucesso", "Você saiu da equipe.");
+      navigation.navigate("Equipes");
+    } catch (e) {
+      const mensagem =
+        e instanceof Error ? e.message : "Não foi possível sair da equipe agora.";
+
+      mostrarMensagemWebOuMobile(
+        "Erro",
+        mensagem,
+      );
+    } finally {
+      setProcessandoAcao(false);
+    }
+  }
+
+  function confirmarExcluirEquipe() {
+    if (processandoAcao) return;
+
+    confirmarAcaoWebOuMobile(
+      "Excluir equipe",
+      "Excluir esta equipe removerá os vínculos com atletas. Essa ação não pode ser desfeita.",
+      "Excluir",
+      executarExcluirEquipe,
+    );
+  }
+
+  async function executarExcluirEquipe() {
+    try {
+      setProcessandoAcao(true);
+      await excluirEquipe(equipeId);
+
+      mostrarMensagemWebOuMobile("Sucesso", "Equipe excluída com sucesso.");
+      navigation.navigate("Equipes");
+    } catch (e) {
+      const mensagem =
+        e instanceof Error ? e.message : "Não foi possível excluir a equipe agora.";
+
+      mostrarMensagemWebOuMobile(
+        "Erro",
+        mensagem,
+      );
+    } finally {
+      setProcessandoAcao(false);
+    }
+  }
 
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
@@ -174,6 +289,35 @@ export default function DetalheEquipe({ navigation, route }: Props) {
                       Você não possui vínculo ativo com esta equipe.
                     </Text>
                   )}
+
+                  {podeSairDaEquipe ? (
+                    <TouchableOpacity
+                      style={[
+                        s.btnPerigoSecundario,
+                        processandoAcao && s.btnDesabilitado,
+                      ]}
+                      onPress={confirmarSairDaEquipe}
+                      activeOpacity={0.86}
+                      disabled={processandoAcao}
+                    >
+                      {processandoAcao ? (
+                        <Text style={s.btnPerigoSecundarioText}>
+                          Processando...
+                        </Text>
+                      ) : (
+                        <>
+                          <Ionicons
+                            name="exit-outline"
+                            size={18}
+                            color={colors.primary}
+                          />
+                          <Text style={s.btnPerigoSecundarioText}>
+                            Sair da equipe
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               ) : (
                 <>
@@ -245,6 +389,33 @@ export default function DetalheEquipe({ navigation, route }: Props) {
                       </View>
                     ))
                   )}
+
+                  {podeExcluirEquipe ? (
+                    <TouchableOpacity
+                      style={[
+                        s.btnExcluirEquipe,
+                        processandoAcao && s.btnDesabilitado,
+                      ]}
+                      onPress={confirmarExcluirEquipe}
+                      activeOpacity={0.86}
+                      disabled={processandoAcao}
+                    >
+                      {processandoAcao ? (
+                        <Text style={s.btnExcluirEquipeText}>Processando...</Text>
+                      ) : (
+                        <>
+                          <Ionicons
+                            name="trash-outline"
+                            size={18}
+                            color={colors.white}
+                          />
+                          <Text style={s.btnExcluirEquipeText}>
+                            Excluir equipe
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  ) : null}
                 </>
               )}
             </>
@@ -395,6 +566,40 @@ const s = StyleSheet.create({
     color: colors.white,
     fontSize: fontSize.sm,
     fontWeight: "800",
+  },
+  btnPerigoSecundario: {
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    marginTop: spacing.md,
+  },
+  btnPerigoSecundarioText: {
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+  },
+  btnExcluirEquipe: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    marginTop: spacing.md,
+  },
+  btnExcluirEquipeText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+  },
+  btnDesabilitado: {
+    opacity: 0.68,
   },
   estadoCard: {
     backgroundColor: colors.white,
