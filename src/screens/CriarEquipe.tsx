@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -18,6 +17,7 @@ import Header from "../components/Header";
 import type { RootStackParamList } from "../navigation";
 import { criarEquipe } from "../services/equipes";
 import { colors, fontSize, radius, spacing } from "../theme";
+import { mostrarMensagemWebOuMobile } from "../utils/feedback";
 
 type Props = NativeStackScreenProps<RootStackParamList, "CriarEquipe">;
 
@@ -31,7 +31,7 @@ export default function CriarEquipe({ navigation }: Props) {
     if (salvando) return;
 
     if (!nome.trim()) {
-      Alert.alert("Nome obrigatório", "Informe o nome da equipe.");
+      mostrarMensagemWebOuMobile("Nome obrigatório", "Informe o nome da equipe.");
       return;
     }
 
@@ -43,10 +43,13 @@ export default function CriarEquipe({ navigation }: Props) {
         descricao,
       });
 
-      Alert.alert("Equipe criada", "Sua equipe foi criada com sucesso.");
-      navigation.replace("DetalheEquipe", { equipeId: equipe.id });
+      mostrarMensagemWebOuMobile(
+        "Equipe criada",
+        "Sua equipe foi criada com sucesso.",
+        () => navigation.replace("DetalheEquipe", { equipeId: equipe.id }),
+      );
     } catch (e) {
-      Alert.alert(
+      mostrarMensagemWebOuMobile(
         "Erro ao criar equipe",
         e instanceof Error ? e.message : "Não foi possível criar a equipe agora.",
       );

@@ -29,6 +29,8 @@ import { exportarPdfRelatorio } from "../utils/exportarPdf";
 type Props = NativeStackScreenProps<RootStackParamList, "Relatorios">;
 type FiltroPeriodo = "7" | "30" | "todos";
 
+const TEMPO_LIMITE_CARREGAMENTO_MS = 15000;
+
 interface GrupoModalidade {
   modalidade: string;
   sessoes: Avaliacao[];
@@ -64,6 +66,20 @@ const filtros: Array<{ label: string; valor: FiltroPeriodo }> = [
   { label: "30 dias", valor: "30" },
   { label: "Todos", valor: "todos" },
 ];
+
+function executarComTimeout<T>(promise: Promise<T>, mensagemErro: string) {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  const timeout = new Promise<T>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(new Error(mensagemErro));
+    }, TEMPO_LIMITE_CARREGAMENTO_MS);
+  });
+
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
 
 function calcularMedia(valores: number[]): number {
   const validos = valores.filter(Number.isFinite);
@@ -347,38 +363,44 @@ export default function Relatorios({ navigation }: Props) {
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [filtroPeriodo, setFiltroPeriodo] = useState<FiltroPeriodo>("30");
   const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
   const [exportando, setExportando] = useState<"csv" | "pdf" | null>(null);
   const [mensagemExportacao, setMensagemExportacao] = useState("");
 
+  const carregarAvaliacoes = useCallback(async () => {
+    if (!usuario?.id) {
+      setAvaliacoes([]);
+      setErro(null);
+      setCarregando(false);
+      return;
+    }
+
+    setCarregando(true);
+    setErro(null);
+
+    try {
+      const dados = await executarComTimeout(
+        listarAvaliacoesPorAtleta(usuario.id),
+        "Não foi possível carregar seus relatórios. Verifique sua conexão e tente novamente.",
+      );
+      setAvaliacoes(dados ?? []);
+    } catch (error) {
+      console.error("[Relatorios] erro ao carregar avaliações:", error);
+      setAvaliacoes([]);
+      setErro(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível carregar seus relatórios agora.",
+      );
+    } finally {
+      setCarregando(false);
+    }
+  }, [usuario?.id]);
+
   useFocusEffect(
     useCallback(() => {
-      let ativo = true;
-
-      async function carregarAvaliacoes() {
-        if (!usuario?.id) {
-          setAvaliacoes([]);
-          return;
-        }
-
-        setCarregando(true);
-
-        try {
-          const dados = await listarAvaliacoesPorAtleta(usuario.id);
-          if (ativo) setAvaliacoes(dados ?? []);
-        } catch (error) {
-          console.error("[Relatorios] erro ao carregar avaliações:", error);
-          if (ativo) setAvaliacoes([]);
-        } finally {
-          if (ativo) setCarregando(false);
-        }
-      }
-
-      carregarAvaliacoes();
-
-      return () => {
-        ativo = false;
-      };
-    }, [usuario?.id]),
+      void carregarAvaliacoes();
+    }, [carregarAvaliacoes]),
   );
 
   const avaliacoesFiltradas = useMemo(
@@ -720,6 +742,20 @@ export default function Relatorios({ navigation }: Props) {
               <ActivityIndicator color={colors.primary} />
               <Text style={s.estadoTexto}>Carregando relatórios...</Text>
             </View>
+          ) : erro ? (
+            <View style={s.estadoCard}>
+              <Text style={s.estadoTitulo}>Não foi possível carregar</Text>
+              <Text style={s.estadoTexto}>{erro}</Text>
+              <TouchableOpacity
+                style={s.btnPrimario}
+                onPress={() => {
+                  void carregarAvaliacoes();
+                }}
+                activeOpacity={0.86}
+              >
+                <Text style={s.btnPrimarioText}>Tentar novamente</Text>
+              </TouchableOpacity>
+            </View>
           ) : semAvaliacoes ? (
             <View style={s.estadoCard}>
               <Text style={s.estadoTitulo}>Nenhuma avaliação encontrada</Text>
@@ -1056,6 +1092,19 @@ const s = StyleSheet.create({
     opacity: 0.55,
   },
   btnExportarText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
+  },
+  btnPrimario: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+    marginTop: spacing.sm,
+  },
+  btnPrimarioText: {
     color: colors.white,
     fontSize: fontSize.sm,
     fontWeight: "800",

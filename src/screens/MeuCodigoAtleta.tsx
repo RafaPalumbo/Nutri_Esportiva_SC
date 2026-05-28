@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   ScrollView,
   Share,
@@ -19,6 +18,7 @@ import type { RootStackParamList } from "../navigation";
 import { buscarMeuPerfil } from "../services/perfis";
 import { colors, fontSize, radius, spacing } from "../theme";
 import type { PerfilApp, TipoPerfilApp } from "../types";
+import { mostrarMensagemWebOuMobile } from "../utils/feedback";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MeuCodigoAtleta">;
 
@@ -60,17 +60,26 @@ export default function MeuCodigoAtleta({ navigation }: Props) {
     const codigo = perfil?.codigoAtleta?.trim();
 
     if (!codigo) {
-      Alert.alert("Código indisponível", "Seu código ainda não está disponível.");
+      mostrarMensagemWebOuMobile(
+        "Código indisponível",
+        "Seu código ainda não está disponível.",
+      );
       return;
     }
 
     if (Platform.OS === "web" && navigator?.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(codigo);
-        Alert.alert("Código copiado", "Seu código de atleta foi copiado.");
+        mostrarMensagemWebOuMobile(
+          "Código copiado",
+          "Seu código de atleta foi copiado.",
+        );
         return;
       } catch {
-        Alert.alert("Copiar código", "Não foi possível copiar automaticamente.");
+        mostrarMensagemWebOuMobile(
+          "Copiar código",
+          "Não foi possível copiar automaticamente.",
+        );
       }
     }
 
@@ -80,7 +89,7 @@ export default function MeuCodigoAtleta({ navigation }: Props) {
         message: codigo,
       });
     } catch {
-      Alert.alert("Código de atleta", codigo);
+      mostrarMensagemWebOuMobile("Código de atleta", codigo);
     }
   }
 
@@ -88,7 +97,10 @@ export default function MeuCodigoAtleta({ navigation }: Props) {
     const codigo = perfil?.codigoAtleta?.trim();
 
     if (!codigo) {
-      Alert.alert("Código indisponível", "Seu código ainda não está disponível.");
+      mostrarMensagemWebOuMobile(
+        "Código indisponível",
+        "Seu código ainda não está disponível.",
+      );
       return;
     }
 
@@ -98,7 +110,7 @@ export default function MeuCodigoAtleta({ navigation }: Props) {
         message: `Meu código de atleta no DeltaH é ${codigo}.`,
       });
     } catch {
-      Alert.alert("Código de atleta", codigo);
+      mostrarMensagemWebOuMobile("Código de atleta", codigo);
     }
   }
 

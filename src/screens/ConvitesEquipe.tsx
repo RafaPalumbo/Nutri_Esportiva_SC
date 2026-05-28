@@ -3,7 +3,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -25,6 +24,10 @@ import {
 import { buscarMeuPerfil } from "../services/perfis";
 import { colors, fontSize, radius, spacing } from "../theme";
 import type { ConviteEquipe } from "../types";
+import {
+  confirmarAcaoWebOuMobile,
+  mostrarMensagemWebOuMobile,
+} from "../utils/feedback";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ConvitesEquipe">;
 
@@ -72,17 +75,12 @@ export default function ConvitesEquipe({ navigation }: Props) {
   function aceitarConvite(vinculoId: string) {
     if (processandoId) return;
 
-    Alert.alert(
-      "Consentimento de acesso aos dados",
-      CONSENTIMENTO_EQUIPE_TEXTO,
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Aceitar e autorizar",
-          onPress: () => confirmarAceiteConvite(vinculoId),
-        },
-      ],
-    );
+    confirmarAcaoWebOuMobile({
+      titulo: "Consentimento de acesso aos dados",
+      mensagem: CONSENTIMENTO_EQUIPE_TEXTO,
+      textoConfirmar: "Aceitar e autorizar",
+      onConfirmar: () => confirmarAceiteConvite(vinculoId),
+    });
   }
 
   async function confirmarAceiteConvite(vinculoId: string) {
@@ -94,14 +92,16 @@ export default function ConvitesEquipe({ navigation }: Props) {
     try {
       await aceitarConviteEquipe(vinculoId);
       setConvites((atuais) => atuais.filter((convite) => convite.id !== vinculoId));
-      Alert.alert("Convite aceito", "Convite aceito com sucesso.");
+      mostrarMensagemWebOuMobile("Convite aceito", "Convite aceito com sucesso.");
     } catch (e) {
-      Alert.alert(
-        "Erro ao aceitar convite",
+      const mensagem =
         e instanceof Error
           ? e.message
-          : "Não foi possível registrar o consentimento agora.",
-      );
+          : "Não foi possível registrar o consentimento agora.";
+
+      console.error("[ConvitesEquipe] aceitarConvite", e);
+      setErro(mensagem);
+      mostrarMensagemWebOuMobile("Erro ao aceitar convite", mensagem);
     } finally {
       setProcessandoId(null);
     }
@@ -110,14 +110,13 @@ export default function ConvitesEquipe({ navigation }: Props) {
   function recusarConvite(vinculoId: string) {
     if (processandoId) return;
 
-    Alert.alert("Recusar convite", "Deseja recusar este convite?", [
-      { text: "Cancelar", style: "cancel" },
-      {
-        text: "Recusar",
-        style: "destructive",
-        onPress: () => confirmarRecusaConvite(vinculoId),
-      },
-    ]);
+    confirmarAcaoWebOuMobile({
+      titulo: "Recusar convite",
+      mensagem: "Deseja recusar este convite?",
+      textoConfirmar: "Recusar",
+      estiloConfirmar: "destructive",
+      onConfirmar: () => confirmarRecusaConvite(vinculoId),
+    });
   }
 
   async function confirmarRecusaConvite(vinculoId: string) {
@@ -129,14 +128,16 @@ export default function ConvitesEquipe({ navigation }: Props) {
     try {
       await recusarConviteEquipe(vinculoId);
       setConvites((atuais) => atuais.filter((convite) => convite.id !== vinculoId));
-      Alert.alert("Convite recusado", "Convite recusado com sucesso.");
+      mostrarMensagemWebOuMobile("Convite recusado", "Convite recusado com sucesso.");
     } catch (e) {
-      Alert.alert(
-        "Erro ao recusar convite",
+      const mensagem =
         e instanceof Error
           ? e.message
-          : "Não foi possível recusar este convite agora.",
-      );
+          : "Não foi possível recusar este convite agora.";
+
+      console.error("[ConvitesEquipe] recusarConvite", e);
+      setErro(mensagem);
+      mostrarMensagemWebOuMobile("Erro ao recusar convite", mensagem);
     } finally {
       setProcessandoId(null);
     }

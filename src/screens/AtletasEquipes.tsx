@@ -21,6 +21,22 @@ import type { PerfilApp } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "AtletasEquipes">;
 
+const TEMPO_LIMITE_CARREGAMENTO_MS = 15000;
+
+function executarComTimeout<T>(promise: Promise<T>, mensagemErro: string) {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  const timeout = new Promise<T>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(new Error(mensagemErro));
+    }, TEMPO_LIMITE_CARREGAMENTO_MS);
+  });
+
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
+
 export default function AtletasEquipes({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const [perfil, setPerfil] = useState<PerfilApp | null>(null);
@@ -32,9 +48,13 @@ export default function AtletasEquipes({ navigation }: Props) {
     setErro(null);
 
     try {
-      const meuPerfil = await buscarMeuPerfil();
+      const meuPerfil = await executarComTimeout(
+        buscarMeuPerfil(),
+        "Não foi possível carregar seu perfil. Verifique sua conexão e tente novamente.",
+      );
       setPerfil(meuPerfil);
     } catch (e) {
+      console.error("[AtletasEquipes] carregarPerfil", e);
       setErro(
         e instanceof Error
           ? e.message
@@ -85,7 +105,7 @@ export default function AtletasEquipes({ navigation }: Props) {
 
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
-      <Header titulo="Atletas e Equipes" />
+      <Header titulo="DeltaH" />
 
       <ScrollView
         contentContainerStyle={[

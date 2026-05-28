@@ -328,10 +328,15 @@ export async function aceitarConviteEquipe(vinculoId: string): Promise<void> {
     .maybeSingle();
 
   if (error) {
+    console.error("[EquipeAtletas] aceitarConviteEquipe", error);
     throw new Error("Não foi possível registrar o consentimento agora.");
   }
 
   if (!data) {
+    console.error("[EquipeAtletas] aceitarConviteEquipe", {
+      vinculoId,
+      motivo: "convite_nao_encontrado",
+    });
     throw new Error("Convite não encontrado para o usuário logado.");
   }
 }
@@ -351,10 +356,15 @@ export async function recusarConviteEquipe(vinculoId: string): Promise<void> {
     .maybeSingle();
 
   if (error) {
+    console.error("[EquipeAtletas] recusarConviteEquipe", error);
     throw new Error("Não foi possível recusar este convite agora.");
   }
 
   if (!data) {
+    console.error("[EquipeAtletas] recusarConviteEquipe", {
+      vinculoId,
+      motivo: "convite_nao_encontrado",
+    });
     throw new Error("Convite não encontrado para o usuário logado.");
   }
 }

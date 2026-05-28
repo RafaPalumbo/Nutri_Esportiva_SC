@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -23,6 +22,7 @@ import {
 } from "../services/equipeAtletas";
 import { buscarMeuPerfil } from "../services/perfis";
 import { colors, fontSize, radius, spacing } from "../theme";
+import { mostrarMensagemWebOuMobile } from "../utils/feedback";
 
 type Props = NativeStackScreenProps<RootStackParamList, "AdicionarAtletaEquipe">;
 
@@ -108,12 +108,11 @@ export default function AdicionarAtletaEquipe({ navigation, route }: Props) {
 
     try {
       await adicionarAtletaPorCodigo(equipeId, atleta.codigoAtleta);
-      Alert.alert("Convite enviado", "Convite enviado com sucesso.", [
-        {
-          text: "OK",
-          onPress: () => navigation.goBack(),
-        },
-      ]);
+      mostrarMensagemWebOuMobile(
+        "Convite enviado",
+        "Convite enviado com sucesso.",
+        () => navigation.goBack(),
+      );
     } catch (e) {
       setErro(
         e instanceof Error ? e.message : "Não foi possível enviar o convite agora.",

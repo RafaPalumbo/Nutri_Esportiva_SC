@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import {
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -14,6 +15,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import Header from "../components/Header";
 import type { RootStackParamList } from "../navigation";
 import { colors, fontSize, radius, spacing } from "../theme";
+import { mostrarMensagemWebOuMobile } from "../utils/feedback";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PerguntasFrequentes">;
 
@@ -93,6 +95,21 @@ export default function PerguntasFrequentes({ navigation }: Props) {
     setPerguntaAberta((atual) => (atual === index ? null : index));
   }
 
+  async function abrirContato() {
+    const email = "privacidade@deltah.app";
+    const mailto = `mailto:${email}?subject=Suporte DeltaH - Perguntas Frequentes`;
+
+    try {
+      await Linking.openURL(mailto);
+    } catch (e) {
+      console.error("[PerguntasFrequentes] abrirContato", e);
+      mostrarMensagemWebOuMobile(
+        "Contato",
+        `Não foi possível abrir o e-mail automaticamente. Escreva para ${email}.`,
+      );
+    }
+  }
+
   return (
     <SafeAreaView style={s.root} edges={["left", "right"]}>
       <Header titulo="DeltaH" />
@@ -134,6 +151,15 @@ export default function PerguntasFrequentes({ navigation }: Props) {
               </TouchableOpacity>
             );
           })}
+
+          <TouchableOpacity
+            style={s.btnContato}
+            onPress={abrirContato}
+            activeOpacity={0.86}
+          >
+            <Ionicons name="mail-outline" size={19} color={colors.white} />
+            <Text style={s.btnContatoText}>Entrar em contato</Text>
+          </TouchableOpacity>
 
           <View style={s.voltarContainer}>
             <TouchableOpacity
@@ -207,6 +233,22 @@ const s = StyleSheet.create({
     fontSize: fontSize.sm,
     lineHeight: 21,
     marginTop: spacing.sm,
+  },
+  btnContato: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  btnContatoText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
   },
   voltarContainer: {
     alignItems: "center",

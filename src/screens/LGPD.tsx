@@ -8,9 +8,11 @@ import {
   ScrollView,
   TouchableOpacity,
   Linking,
+  Platform,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, spacing } from "../theme";
+import { mostrarMensagemWebOuMobile } from "../utils/feedback";
 
 export default function TelaLGPD() {
   const navigation = useNavigation<any>();
@@ -20,8 +22,12 @@ export default function TelaLGPD() {
     const mailto = "mailto:privacidade@deltah.app?subject=Solicitação LGPD - DeltaH";
     try {
       await Linking.openURL(mailto);
-    } catch {
-      // fallback silencioso
+    } catch (e) {
+      console.error("[LGPD] abrirEmailContato", e);
+      mostrarMensagemWebOuMobile(
+        "Contato LGPD",
+        "Não foi possível abrir o e-mail automaticamente. Escreva para privacidade@deltah.app.",
+      );
     }
   }
 
@@ -96,6 +102,9 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
+    width: "100%",
+    maxWidth: Platform.OS === "web" ? 760 : 560,
+    alignSelf: "center",
     paddingHorizontal: 20,
     paddingTop: 8,
   },
