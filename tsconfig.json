@@ -9,5 +9,5 @@
     "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "exclude": ["supabase/functions"]
+  "exclude": ["supabase/functions", "dist"]
 }

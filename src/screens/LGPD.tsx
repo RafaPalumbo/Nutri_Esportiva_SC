@@ -11,7 +11,7 @@ import {
   Platform,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, spacing } from "../theme";
+import { colors, fontSize, radius, spacing } from "../theme";
 import { mostrarMensagemWebOuMobile } from "../utils/feedback";
 
 export default function TelaLGPD() {
@@ -76,7 +76,12 @@ export default function TelaLGPD() {
             {"\n"}privacidade@deltah.app
           </Text>
 
-          <TouchableOpacity style={styles.btnContato} onPress={abrirEmailContato}>
+          <TouchableOpacity
+            style={styles.btnContato}
+            onPress={abrirEmailContato}
+            activeOpacity={0.86}
+          >
+            <Ionicons name="mail-outline" size={19} color={colors.white} />
             <Text style={styles.btnContatoText}>Entrar em contato sobre LGPD</Text>
           </TouchableOpacity>
 
@@ -127,17 +132,20 @@ const styles = StyleSheet.create({
     color: "#222",
   },
   btnContato: {
-    marginTop: 18,
-    backgroundColor: "#8B0000",
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    marginTop: spacing.sm,
   },
   btnContatoText: {
-    color: "#fff",
-    fontWeight: "700",
-    fontSize: 15,
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
   },
   voltarContainer: {
     alignItems: "center",

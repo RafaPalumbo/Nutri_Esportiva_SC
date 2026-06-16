@@ -65,6 +65,10 @@ export interface Avaliacao {
   ambiente?: DadosAmbiente;
   posExercicio?: DadosPosExercicio;
   resultado?: ResultadoHidratacao;
+  remoteId?: string | null;
+  syncStatus?: "pending" | "synced" | "error";
+  syncError?: string | null;
+  lastSyncAttempt?: string | null;
 }
 
 export type ClassificacaoPerda = "leve" | "moderada" | "alta" | "critica";

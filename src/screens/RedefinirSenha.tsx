@@ -14,13 +14,17 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "../context/AuthContext";
-import { supabase } from "../lib/supabase";
+import { logAuthDebug, supabase } from "../lib/supabase";
 import type { RootStackParamList } from "../navigation";
 import { colors, fontSize, radius, spacing } from "../theme";
 
 type Props = NativeStackScreenProps<RootStackParamList, "RedefinirSenha">;
 
 const INPUT_PLACEHOLDER = "#8A8580";
+const ERRO_LINK_INVALIDO =
+  "Link de recuperação expirado ou inválido. Solicite um novo link.";
+const ERRO_VALIDACAO_LINK =
+  "Não foi possível validar o link de recuperação. Solicite um novo link.";
 
 function extrairParametrosUrl(url: string) {
   const [semHash, hash = ""] = url.split("#");
@@ -30,16 +34,34 @@ function extrairParametrosUrl(url: string) {
   return new URLSearchParams([query, hash].filter(Boolean).join("&"));
 }
 
-async function aplicarSessaoRecuperacao(url: string) {
+function obterUrlAtualWeb() {
+  if (
+    typeof window !== "undefined" &&
+    window.location?.href &&
+    window.location.href !== "null"
+  ) {
+    return window.location.href;
+  }
+
+  return null;
+}
+
+function limparUrlRecuperacao() {
+  if (typeof window === "undefined" || !window.history?.replaceState) return;
+
+  window.history.replaceState({}, document.title, "/redefinir-senha");
+}
+
+async function aplicarSessaoRecuperacao(url: string | null) {
   if (!supabase) {
     return "Auth Supabase não configurado.";
   }
 
-  const params = extrairParametrosUrl(url);
+  const params = url ? extrairParametrosUrl(url) : new URLSearchParams();
   const erroLink = params.get("error_description") ?? params.get("error");
 
   if (erroLink) {
-    return "Link de recuperação expirado ou inválido. Solicite um novo link.";
+    return ERRO_LINK_INVALIDO;
   }
 
   const accessToken = params.get("access_token");
@@ -47,24 +69,40 @@ async function aplicarSessaoRecuperacao(url: string) {
   const code = params.get("code");
 
   if (accessToken && refreshToken) {
-    const { error } = await supabase.auth.setSession({
+    const { data, error } = await supabase.auth.setSession({
       access_token: accessToken,
       refresh_token: refreshToken,
     });
 
-    if (error) {
-      return "Não foi possível validar o link de recuperação. Solicite um novo link.";
+    if (error || !data.session) {
+      logAuthDebug("Falha ao aplicar sessão de recovery por tokens.", error);
+      return ERRO_VALIDACAO_LINK;
     }
 
+    limparUrlRecuperacao();
     return undefined;
   }
 
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
-    if (error) {
-      return "Não foi possível validar o link de recuperação. Solicite um novo link.";
+    if (error || !data.session) {
+      logAuthDebug("Falha ao trocar code de recovery por sessão.", error);
+      return ERRO_VALIDACAO_LINK;
     }
+
+    limparUrlRecuperacao();
+    return undefined;
+  }
+
+  const { data, error } = await supabase.auth.getSession();
+
+  if (error) {
+    logAuthDebug("Falha ao verificar sessão na tela de redefinição.", error);
+  }
+
+  if (!data.session) {
+    return ERRO_LINK_INVALIDO;
   }
 
   return undefined;
@@ -73,39 +111,58 @@ async function aplicarSessaoRecuperacao(url: string) {
 export default function RedefinirSenha({ navigation }: Props) {
   const { atualizarSenha, logout } = useAuth();
   const confirmarSenhaRef = useRef<TextInput>(null);
-  const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [novaSenha, setNovaSenha] = useState("");
   const [confirmarSenha, setConfirmarSenha] = useState("");
   const [validandoLink, setValidandoLink] = useState(false);
+  const [linkValido, setLinkValido] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
   const [mensagemSucesso, setMensagemSucesso] = useState("");
 
   useEffect(() => {
-    let ativo = true;
+    let cancelado = false;
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      validarUrlRecuperacao(url);
+    });
 
-    async function prepararSessao() {
-      if (!supabase) return;
-
+    async function validarUrlRecuperacao(url: string | null) {
       setValidandoLink(true);
+      setErro("");
+      setLinkValido(false);
 
       try {
-        const url = await Linking.getInitialURL();
-        if (!ativo || !url) return;
-
         const erroSessao = await aplicarSessaoRecuperacao(url);
-        if (ativo && erroSessao) {
+        if (cancelado) return;
+
+        if (erroSessao) {
           setErro(erroSessao);
+          return;
         }
-      } catch {
-        if (ativo) {
-          setErro(
-            "Não foi possível validar o link de recuperação. Solicite um novo link.",
-          );
+
+        setLinkValido(true);
+      } catch (error) {
+        logAuthDebug("Exceção ao validar link de recuperação.", error);
+        if (!cancelado) {
+          setErro(ERRO_VALIDACAO_LINK);
         }
       } finally {
-        if (ativo) {
+        if (!cancelado) {
+          setValidandoLink(false);
+        }
+      }
+    }
+
+    async function prepararSessao() {
+      try {
+        const url = obterUrlAtualWeb() ?? (await Linking.getInitialURL());
+        if (!cancelado) {
+          await validarUrlRecuperacao(url);
+        }
+      } catch (error) {
+        logAuthDebug("Exceção ao obter URL inicial de recuperação.", error);
+        if (!cancelado) {
+          setErro(ERRO_VALIDACAO_LINK);
           setValidandoLink(false);
         }
       }
@@ -114,22 +171,22 @@ export default function RedefinirSenha({ navigation }: Props) {
     prepararSessao();
 
     return () => {
-      ativo = false;
-      if (redirectTimer.current) {
-        clearTimeout(redirectTimer.current);
-      }
+      cancelado = true;
+      subscription.remove();
     };
   }, []);
 
-  function redirecionarParaLogin() {
-    redirectTimer.current = setTimeout(() => {
-      logout().finally(() => {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: "Login" }],
-        });
+  async function redirecionarParaLogin() {
+    try {
+      await logout();
+    } catch (error) {
+      logAuthDebug("Falha ao encerrar sessão após redefinir senha.", error);
+    } finally {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "Login" }],
       });
-    }, 1400);
+    }
   }
 
   async function voltarParaLogin() {
@@ -144,7 +201,7 @@ export default function RedefinirSenha({ navigation }: Props) {
   }
 
   async function handleAtualizarSenha() {
-    if (carregando || validandoLink) return;
+    if (carregando || validandoLink || !linkValido) return;
 
     if (!novaSenha || !confirmarSenha) {
       setErro("Preencha todos os campos.");
@@ -175,8 +232,8 @@ export default function RedefinirSenha({ navigation }: Props) {
 
       setNovaSenha("");
       setConfirmarSenha("");
-      setMensagemSucesso("Senha atualizada com sucesso. Redirecionando...");
-      redirecionarParaLogin();
+      setMensagemSucesso("Senha atualizada com sucesso.");
+      await redirecionarParaLogin();
     } catch (error) {
       setErro(
         error instanceof Error
@@ -237,9 +294,13 @@ export default function RedefinirSenha({ navigation }: Props) {
           ) : null}
 
           <TouchableOpacity
-            style={[s.btn, (carregando || validandoLink) && s.btnDesabilitado]}
+            style={[
+              s.btn,
+              (carregando || validandoLink || !linkValido) &&
+                s.btnDesabilitado,
+            ]}
             onPress={handleAtualizarSenha}
-            disabled={carregando || validandoLink}
+            disabled={carregando || validandoLink || !linkValido}
           >
             {carregando || validandoLink ? (
               <ActivityIndicator color={colors.white} />

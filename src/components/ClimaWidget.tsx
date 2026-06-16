@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import * as Location from "expo-location";
 import {
   ActivityIndicator,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -40,6 +41,110 @@ interface PrevisaoResposta {
 
 interface Props {
   onClimaCarregado?: (dados: DadosAmbiente) => void;
+}
+
+type Coordenadas = {
+  latitude: number;
+  longitude: number;
+};
+
+type MotivoErroLocalizacao =
+  | "permissao"
+  | "timeout"
+  | "indisponivel"
+  | "posicao"
+  | "desconhecido";
+
+type ErroLocalizacao = Error & {
+  motivoLocalizacao?: MotivoErroLocalizacao;
+};
+
+function logClimaDebug(mensagem: string, dados?: unknown) {
+  if (process.env.NODE_ENV === "production") return;
+
+  if (dados) {
+    console.log(`[ClimaWidget] ${mensagem}`, dados);
+    return;
+  }
+
+  console.log(`[ClimaWidget] ${mensagem}`);
+}
+
+function criarErroLocalizacao(
+  motivoLocalizacao: MotivoErroLocalizacao,
+  mensagem: string,
+): ErroLocalizacao {
+  const erro = new Error(mensagem) as ErroLocalizacao;
+  erro.motivoLocalizacao = motivoLocalizacao;
+  return erro;
+}
+
+function obterMotivoErroLocalizacao(error: unknown): MotivoErroLocalizacao {
+  if (
+    error instanceof Error &&
+    "motivoLocalizacao" in error &&
+    typeof (error as ErroLocalizacao).motivoLocalizacao === "string"
+  ) {
+    return (error as ErroLocalizacao).motivoLocalizacao ?? "desconhecido";
+  }
+
+  return "desconhecido";
+}
+
+function obterLocalizacaoWeb(): Promise<Coordenadas> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      reject(
+        criarErroLocalizacao(
+          "indisponivel",
+          "Geolocalização não disponível neste navegador.",
+        ),
+      );
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
+      },
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED) {
+          reject(
+            criarErroLocalizacao(
+              "permissao",
+              "Permissão de localização negada.",
+            ),
+          );
+          return;
+        }
+
+        if (error.code === error.TIMEOUT) {
+          reject(
+            criarErroLocalizacao(
+              "timeout",
+              "Tempo esgotado ao obter localização.",
+            ),
+          );
+          return;
+        }
+
+        reject(
+          criarErroLocalizacao(
+            "posicao",
+            error.message || "Não foi possível obter a localização.",
+          ),
+        );
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 60000,
+      },
+    );
+  });
 }
 
 function numeroValido(valor: unknown): valor is number {
@@ -100,9 +205,13 @@ async function buscarClimaPorCoordenadas(
     "https://api.open-meteo.com/v1/forecast" +
     `?latitude=${latitude}&longitude=${longitude}` +
     `&current=${current}&daily=${daily}&timezone=auto&forecast_days=1`;
+
+  logClimaDebug("Chamando Open-Meteo.", { latitude, longitude, url });
+
   const resposta = await fetch(url);
 
   if (!resposta.ok) {
+    logClimaDebug("Erro da API Open-Meteo.", { status: resposta.status });
     throw new Error(`Open-Meteo retornou ${resposta.status} ao buscar clima.`);
   }
 
@@ -111,6 +220,7 @@ async function buscarClimaPorCoordenadas(
   const umidade = previsao.current?.relative_humidity_2m;
 
   if (!numeroValido(temperatura) || !numeroValido(umidade)) {
+    logClimaDebug("Resposta Open-Meteo sem dados atuais completos.", previsao);
     throw new Error("Resposta de clima sem temperatura ou umidade atual.");
   }
 
@@ -144,9 +254,13 @@ async function buscarCoordenadasPorCidade(
     "https://geocoding-api.open-meteo.com/v1/search" +
     `?name=${encodeURIComponent(cidade)}` +
     "&count=5&language=pt&format=json&countryCode=BR";
+  logClimaDebug("Chamando geocoding Open-Meteo.", { cidade, url });
   const resposta = await fetch(url);
 
   if (!resposta.ok) {
+    logClimaDebug("Erro da API de geocoding Open-Meteo.", {
+      status: resposta.status,
+    });
     throw new Error(`Open-Meteo retornou ${resposta.status} ao localizar cidade.`);
   }
 
@@ -171,9 +285,51 @@ async function obterCidadeDaLocalizacao(latitude: number, longitude: number) {
     const endereco = enderecos[0];
     return endereco?.city || endereco?.district || null;
   } catch (error) {
-    console.error("[ClimaWidget] erro ao resolver cidade da localização:", error);
+    logClimaDebug("Erro ao resolver cidade da localização.", error);
     return null;
   }
+}
+
+async function obterCoordenadasAtuais(): Promise<Coordenadas> {
+  if (Platform.OS === "web") {
+    return await obterLocalizacaoWeb();
+  }
+
+  const permissao = await Location.requestForegroundPermissionsAsync();
+
+  if (!permissao.granted) {
+    throw criarErroLocalizacao(
+      "permissao",
+      "Permissão de localização negada.",
+    );
+  }
+
+  const localizacao = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.Balanced,
+  });
+
+  return {
+    latitude: localizacao.coords.latitude,
+    longitude: localizacao.coords.longitude,
+  };
+}
+
+function mensagemErroLocalizacao(error: unknown) {
+  const motivo = obterMotivoErroLocalizacao(error);
+
+  if (motivo === "permissao") {
+    return "Localização não autorizada. Busque o clima por cidade ou continue sem clima.";
+  }
+
+  if (motivo === "timeout") {
+    return "A localização demorou para responder. Busque o clima por cidade ou continue sem clima.";
+  }
+
+  if (motivo === "indisponivel") {
+    return "Geolocalização indisponível neste navegador. Busque o clima por cidade ou continue sem clima.";
+  }
+
+  return "Não foi possível carregar o clima da localização atual. Busque por cidade ou continue sem clima.";
 }
 
 export default function ClimaWidget({ onClimaCarregado }: Props) {
@@ -200,23 +356,15 @@ export default function ClimaWidget({ onClimaCarregado }: Props) {
     setErro("");
 
     try {
-      const permissao = await Location.requestForegroundPermissionsAsync();
+      const { latitude, longitude } = await obterCoordenadasAtuais();
+      logClimaDebug("Localização capturada.", { latitude, longitude });
 
-      if (!permissao.granted) {
-        setMostrarBusca(true);
-        setErro(
-          "Localização não autorizada. Busque o clima por cidade ou continue sem clima.",
-        );
-        return;
-      }
+      const cidade =
+        Platform.OS === "web"
+          ? "Localização atual"
+          : await obterCidadeDaLocalizacao(latitude, longitude);
 
-      const localizacao = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      const { latitude, longitude } = localizacao.coords;
-      const cidade = await obterCidadeDaLocalizacao(latitude, longitude);
-
-      if (!cidade) {
+      if (!cidade && Platform.OS !== "web") {
         setMostrarBusca(true);
         setErro(
           "Localização obtida, mas não foi possível identificar a cidade. Busque o clima por cidade.",
@@ -224,14 +372,12 @@ export default function ClimaWidget({ onClimaCarregado }: Props) {
         return;
       }
 
-      await carregarClima(latitude, longitude, cidade);
+      await carregarClima(latitude, longitude, cidade ?? "Localização atual");
       setMostrarBusca(false);
     } catch (error) {
-      console.error("[ClimaWidget] erro ao usar localização atual:", error);
+      logClimaDebug("Erro ao usar localização atual.", error);
       setMostrarBusca(true);
-      setErro(
-        "Não foi possível carregar o clima da localização atual. Busque por cidade ou continue sem clima.",
-      );
+      setErro(mensagemErroLocalizacao(error));
     } finally {
       setCarregando(false);
     }
@@ -253,7 +399,7 @@ export default function ClimaWidget({ onClimaCarregado }: Props) {
       );
       setMostrarBusca(false);
     } catch (error) {
-      console.error("[ClimaWidget] erro ao buscar cidade:", error);
+      logClimaDebug("Erro ao buscar cidade.", error);
       setErro(
         "Não foi possível localizar essa cidade. Verifique o nome e tente novamente.",
       );

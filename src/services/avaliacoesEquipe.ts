@@ -1,6 +1,7 @@
 import { supabase } from "../lib/supabase";
 import type { Avaliacao } from "../types";
 import { registrarAuditLog } from "./auditLogs";
+import { isErroRedeEsperado, verificarConectividade } from "./network";
 
 type AvaliacaoEquipeRow = {
   id: string;
@@ -9,6 +10,7 @@ type AvaliacaoEquipeRow = {
   data: string;
   dados: Avaliacao | null;
   updated_at?: string | null;
+  deleted_at?: string | null;
 };
 
 function validarSupabase() {
@@ -49,6 +51,17 @@ function isErroPermissao(error: { code?: string; message?: string }) {
   );
 }
 
+function logAvaliacoesEquipeWarn(message: string, error?: unknown) {
+  if (process.env.NODE_ENV === "production") return;
+
+  if (error) {
+    console.warn(message, error);
+    return;
+  }
+
+  console.warn(message);
+}
+
 export async function listarAvaliacoesDoAtletaVinculado(
   atletaUserId: string,
 ): Promise<Avaliacao[]> {
@@ -59,14 +72,36 @@ export async function listarAvaliacoesDoAtletaVinculado(
     throw new Error("Atleta inválido para consulta de histórico.");
   }
 
+  const online = await verificarConectividade();
+  if (!online) {
+    throw new Error(
+      "Sem conexão com a internet. Tente carregar o histórico novamente quando estiver online.",
+    );
+  }
+
   const { data, error } = await client
     .from("avaliacoes")
-    .select("id, user_id, atleta_id, data, dados, updated_at")
+    .select("id, user_id, atleta_id, data, dados, updated_at, deleted_at")
     .eq("user_id", atletaUserId)
+    .is("deleted_at", null)
     .order("data", { ascending: false });
 
   if (error) {
-    console.error("[AvaliacoesEquipe] erro ao listar histórico vinculado:", error);
+    if (isErroRedeEsperado(error)) {
+      logAvaliacoesEquipeWarn(
+        "[AvaliacoesEquipe] histórico vinculado indisponível offline:",
+        error,
+      );
+
+      throw new Error(
+        "Sem conexão com a internet. Tente carregar o histórico novamente quando estiver online.",
+      );
+    }
+
+    logAvaliacoesEquipeWarn(
+      "[AvaliacoesEquipe] erro ao listar histórico vinculado:",
+      error,
+    );
 
     if (isErroPermissao(error)) {
       throw new Error(

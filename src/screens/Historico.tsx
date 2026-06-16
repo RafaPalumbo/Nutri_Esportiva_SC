@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import {
   View,
   Text,
@@ -11,8 +11,14 @@ import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import Header from "../components/Header";
 import { colors, fontSize, radius, spacing } from "../theme";
-import { listarAvaliacoesPorAtleta } from "../database";
+import {
+  assinarAtualizacoesAvaliacoes,
+  listarAvaliacoesLocaisPorAtleta,
+  listarAvaliacoesPorAtleta,
+  syncPendingAvaliacoes,
+} from "../database";
 import { useAuth } from "../context/AuthContext";
+import { useNetworkStatus } from "../hooks/useNetworkStatus";
 import {
   Avaliacao,
   CategoriaRisco,
@@ -108,14 +114,58 @@ function isSessaoAltoCritico(avaliacao: Avaliacao): boolean {
   return perdaAltaOuCritica || riscoAltoOuCritico;
 }
 
+function logHistoricoWarn(message: string, error?: unknown) {
+  if (process.env.NODE_ENV === "production") return;
+
+  if (error) {
+    console.warn(message, error);
+    return;
+  }
+
+  console.warn(message);
+}
+
 export default function Historico() {
   const insets = useSafeAreaInsets();
   const { usuario } = useAuth();
+  const { isOnline } = useNetworkStatus();
   const atletaId = usuario?.id ?? "";
 
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [mensagemExportacao, setMensagemExportacao] = useState("");
   const [exportando, setExportando] = useState<string | null>(null);
+  const [sincronizando, setSincronizando] = useState(false);
+  const [mensagemSync, setMensagemSync] = useState("");
+
+  const carregarAvaliacoes = useCallback(async () => {
+    if (!atletaId) {
+      setAvaliacoes([]);
+      return;
+    }
+
+    const locais = listarAvaliacoesLocaisPorAtleta(atletaId);
+    setAvaliacoes(locais);
+
+    try {
+      const dados = await listarAvaliacoesPorAtleta(atletaId);
+      setAvaliacoes(dados ?? locais);
+    } catch (error) {
+      logHistoricoWarn("[Historico] erro ao carregar avaliações:", error);
+      setAvaliacoes(locais);
+    }
+  }, [atletaId]);
+
+  const totalPendentes = useMemo(
+    () =>
+      avaliacoes.filter(
+        (avaliacao) =>
+          avaliacao.syncStatus === "pending" || avaliacao.syncStatus === "error",
+      ).length,
+    [avaliacoes],
+  );
+
+  const botaoSincronizarOffline = !isOnline;
+  const botaoSincronizarDesabilitado = botaoSincronizarOffline || sincronizando;
 
   useFocusEffect(
     useCallback(() => {
@@ -128,21 +178,87 @@ export default function Historico() {
         };
       }
 
-      (async () => {
-        try {
-          const dados = await listarAvaliacoesPorAtleta(atletaId);
-          if (ativo) setAvaliacoes(dados ?? []);
-        } catch (e) {
-          console.error("[Historico] erro ao carregar avaliações:", e);
-          if (ativo) setAvaliacoes([]);
-        }
-      })();
+      void carregarAvaliacoes().catch((error) => {
+        logHistoricoWarn("[Historico] erro ao carregar avaliações:", error);
+        if (ativo) setAvaliacoes(listarAvaliacoesLocaisPorAtleta(atletaId));
+      });
 
       return () => {
         ativo = false;
       };
-    }, [atletaId]),
+    }, [atletaId, carregarAvaliacoes]),
   );
+
+  useEffect(() => {
+    if (!atletaId) return undefined;
+
+    return assinarAtualizacoesAvaliacoes(() => {
+      void carregarAvaliacoes();
+    });
+  }, [atletaId, carregarAvaliacoes]);
+
+  useEffect(() => {
+    let ativo = true;
+
+    if (!usuario || !isOnline || totalPendentes === 0) return;
+
+    syncPendingAvaliacoes()
+      .then(() => {
+        if (ativo) {
+          return carregarAvaliacoes();
+        }
+      })
+      .catch((error) => {
+        logHistoricoWarn("[Historico] erro no sync automático:", error);
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, [carregarAvaliacoes, isOnline, totalPendentes, usuario]);
+
+  async function handleSincronizar() {
+    if (sincronizando) return;
+
+    if (!isOnline) {
+      setMensagemSync(
+        "Você está offline. A sincronização será tentada quando a conexão voltar.",
+      );
+      return;
+    }
+
+    if (totalPendentes === 0) {
+      setMensagemSync("Não há avaliações pendentes para sincronizar.");
+      return;
+    }
+
+    setSincronizando(true);
+    setMensagemSync("");
+
+    try {
+      const resultado = await syncPendingAvaliacoes();
+      await carregarAvaliacoes();
+
+      if (resultado.total === 0) {
+        setMensagemSync(
+          totalPendentes > 0
+            ? "Sincronização em andamento. O histórico será atualizado em instantes."
+            : "Não há avaliações pendentes para sincronizar.",
+        );
+      } else if (resultado.errors > 0) {
+        setMensagemSync(
+          `${resultado.synced} avaliação(ões) sincronizada(s), ${resultado.errors} com erro.`,
+        );
+      } else {
+        setMensagemSync(`${resultado.synced} avaliação(ões) sincronizada(s).`);
+      }
+    } catch (error) {
+      logHistoricoWarn("[Historico] erro ao sincronizar:", error);
+      setMensagemSync("Não foi possível sincronizar agora. Tente novamente.");
+    } finally {
+      setSincronizando(false);
+    }
+  }
 
   const avaliacoesComResultado = useMemo(
     () => avaliacoes.filter((avaliacao) => avaliacao.resultado),
@@ -228,33 +344,68 @@ export default function Historico() {
           <View style={s.tituloRow}>
             <Text style={s.sectionTitle}>Histórico de Avaliações</Text>
 
-            {avaliacoes.length > 0 ? (
-              <View style={s.exportarTudo}>
-                <Text style={s.exportarLabel}>Exportar tudo</Text>
-                <View style={s.exportarBotoes}>
+            <View style={s.toolbarAcoes}>
+              {usuario ? (
+                <View style={s.sincronizarItem}>
                   <TouchableOpacity
-                    style={[s.btnExportar, exportando && s.btnExportarDisabled]}
-                    onPress={() => handleExportarHistorico("csv")}
-                    disabled={!!exportando}
+                    style={[
+                      s.btnToolbar,
+                      s.btnSincronizar,
+                      botaoSincronizarOffline && s.btnSincronizarOffline,
+                    ]}
+                    onPress={handleSincronizar}
+                    disabled={botaoSincronizarDesabilitado}
+                    accessibilityState={{ disabled: botaoSincronizarDesabilitado }}
                   >
-                    <Text style={s.btnExportarText}>CSV</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[s.btnExportar, exportando && s.btnExportarDisabled]}
-                    onPress={() => handleExportarHistorico("pdf")}
-                    disabled={!!exportando}
-                  >
-                    <Text style={s.btnExportarText}>PDF</Text>
+                    <Text style={s.btnToolbarText}>
+                      {sincronizando ? "Sincronizando..." : "Sincronizar"}
+                    </Text>
                   </TouchableOpacity>
                 </View>
-              </View>
-            ) : null}
+              ) : null}
+
+              {avaliacoes.length > 0 ? (
+                <View style={s.exportarTudo}>
+                  <Text style={s.exportarLabel}>Exportar tudo</Text>
+                  <View style={s.exportarBotoes}>
+                    <TouchableOpacity
+                      style={[
+                        s.btnToolbar,
+                        s.btnExportar,
+                        exportando && s.btnExportarDisabled,
+                      ]}
+                      onPress={() => handleExportarHistorico("csv")}
+                      disabled={!!exportando}
+                    >
+                      <Text style={s.btnToolbarText}>CSV</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        s.btnToolbar,
+                        s.btnExportar,
+                        exportando && s.btnExportarDisabled,
+                      ]}
+                      onPress={() => handleExportarHistorico("pdf")}
+                      disabled={!!exportando}
+                    >
+                      <Text style={s.btnToolbarText}>PDF</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : null}
+            </View>
           </View>
 
           {mensagemExportacao ? (
             <View style={s.feedbackBox}>
               <Text style={s.feedbackText}>{mensagemExportacao}</Text>
+            </View>
+          ) : null}
+
+          {mensagemSync ? (
+            <View style={s.feedbackBox}>
+              <Text style={s.feedbackText}>{mensagemSync}</Text>
             </View>
           ) : null}
 
@@ -305,6 +456,7 @@ export default function Historico() {
                 const ambiente = avaliacao.ambiente;
                 const riscoPrincipal = obterRiscoPrincipal(resultado.riscos);
                 const primeiroAlerta = resultado.alertas?.[0];
+                const syncStatus = avaliacao.syncStatus ?? "synced";
 
                 return (
                   <View key={avaliacao.id} style={s.card}>
@@ -321,26 +473,48 @@ export default function Historico() {
                         )}
                       </View>
 
-                      <View
-                        style={[
-                          s.badge,
-                          {
-                            backgroundColor:
-                              CORES_CLASSIFICACAO[
+                      <View style={s.badgesColuna}>
+                        <View
+                          style={[
+                            s.badge,
+                            {
+                              backgroundColor:
+                                CORES_CLASSIFICACAO[
+                                  resultado.classificacaoPerda
+                                ],
+                            },
+                          ]}
+                        >
+                          <Text style={s.badgeText}>
+                            {
+                              LABELS_CLASSIFICACAO[
                                 resultado.classificacaoPerda
-                              ],
-                          },
-                        ]}
-                      >
-                        <Text style={s.badgeText}>
-                          {
-                            LABELS_CLASSIFICACAO[
-                              resultado.classificacaoPerda
-                            ]
-                          }
-                        </Text>
+                              ]
+                            }
+                          </Text>
+                        </View>
+
+                        <View
+                          style={[
+                            s.syncBadge,
+                            syncStatus === "error" && s.syncBadgeErro,
+                            syncStatus === "synced" && s.syncBadgeOk,
+                          ]}
+                        >
+                          <Text style={s.syncBadgeText}>
+                            {syncStatus === "synced"
+                              ? "Sincronizado"
+                              : syncStatus === "error"
+                                ? "Erro ao sincronizar"
+                                : "Pendente de sincronização"}
+                          </Text>
+                        </View>
                       </View>
                     </View>
+
+                    {syncStatus === "error" && avaliacao.syncError ? (
+                      <Text style={s.syncErroTexto}>{avaliacao.syncError}</Text>
+                    ) : null}
 
                     <View style={s.cardMetrics}>
                       <View style={s.metric}>
@@ -457,8 +631,8 @@ const s = StyleSheet.create({
     alignSelf: "center",
   },
   tituloRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: Platform.OS === "web" ? "row" : "column",
+    alignItems: Platform.OS === "web" ? "flex-end" : "stretch",
     justifyContent: "space-between",
     gap: spacing.sm,
     marginBottom: spacing.md,
@@ -467,25 +641,50 @@ const s = StyleSheet.create({
     color: colors.primary,
     fontWeight: "800",
     fontSize: fontSize.xl,
-    flex: 1,
+    flex: Platform.OS === "web" ? 1 : undefined,
+    width: Platform.OS === "web" ? undefined : "100%",
   },
-  btnExportar: {
+  toolbarAcoes: {
+    flexDirection: Platform.OS === "web" ? "row" : "column",
+    alignItems: Platform.OS === "web" ? "flex-end" : "stretch",
+    justifyContent: "flex-end",
+    gap: spacing.sm,
+    width: Platform.OS === "web" ? undefined : "100%",
+  },
+  sincronizarItem: {
+    alignItems: Platform.OS === "web" ? "flex-end" : "stretch",
+    justifyContent: "flex-end",
+  },
+  btnToolbar: {
     backgroundColor: colors.primary,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+    minHeight: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  btnToolbarText: {
+    color: colors.white,
+    fontWeight: "800",
+    fontSize: fontSize.sm,
+  },
+  btnSincronizar: {
+    alignSelf: Platform.OS === "web" ? "flex-end" : "stretch",
+  },
+  btnSincronizarOffline: {
+    opacity: 0.55,
+  },
+  btnExportar: {
+    backgroundColor: colors.primary,
   },
   btnExportarDisabled: {
     opacity: 0.55,
   },
-  btnExportarText: {
-    color: colors.white,
-    fontWeight: "700",
-    fontSize: fontSize.sm,
-  },
   exportarTudo: {
-    alignItems: "flex-end",
+    alignItems: Platform.OS === "web" ? "flex-end" : "flex-start",
     gap: spacing.xs,
+    width: Platform.OS === "web" ? undefined : "100%",
   },
   exportarLabel: {
     color: "#666",
@@ -496,6 +695,7 @@ const s = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: spacing.xs,
+    width: Platform.OS === "web" ? undefined : "100%",
   },
   feedbackBox: {
     backgroundColor: "#EAF7F1",
@@ -590,6 +790,33 @@ const s = StyleSheet.create({
     color: "#fff",
     fontWeight: "800",
     fontSize: fontSize.xs,
+  },
+  badgesColuna: {
+    alignItems: "flex-end",
+    gap: spacing.xs,
+  },
+  syncBadge: {
+    backgroundColor: "#FFF3CD",
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+  },
+  syncBadgeOk: {
+    backgroundColor: "#D8F3DC",
+  },
+  syncBadgeErro: {
+    backgroundColor: "#FFE0E0",
+  },
+  syncBadgeText: {
+    color: colors.text,
+    fontSize: fontSize.xs,
+    fontWeight: "800",
+  },
+  syncErroTexto: {
+    color: colors.primary,
+    fontSize: fontSize.xs,
+    fontWeight: "700",
+    marginBottom: spacing.xs,
   },
   cardMetrics: {
     flexDirection: "row",

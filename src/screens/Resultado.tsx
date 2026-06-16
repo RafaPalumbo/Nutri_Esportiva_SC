@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -30,10 +30,21 @@ const LABELS_CLASSIFICACAO: Record<ClassificacaoPerda, string> = {
   critica: "Crítica",
 };
 
+function gerarIdLocal() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 export default function Resultado({ navigation, route }: any) {
   const insets = useSafeAreaInsets();
   const { preExercicio, posExercicio, ambiente } = route.params;
   const { usuario } = useAuth();
+  const avaliacaoIdRef = useRef(gerarIdLocal());
+  const salvouRef = useRef(false);
+  const [mensagemSync, setMensagemSync] = useState("");
 
   const resultado = useMemo(
     () => calcularResultado(preExercicio, posExercicio),
@@ -41,19 +52,40 @@ export default function Resultado({ navigation, route }: any) {
   );
 
   useEffect(() => {
+    if (salvouRef.current) return;
+    if (!usuario?.id) {
+      setMensagemSync(
+        "Não foi possível identificar sua conta para salvar a avaliação.",
+      );
+      return;
+    }
+
+    salvouRef.current = true;
+
     (async () => {
       try {
-        await inserirAvaliacao({
-          id: Date.now().toString(),
-          atletaId: usuario?.id ?? "1",
+        const retorno = await inserirAvaliacao({
+          id: avaliacaoIdRef.current,
+          atletaId: usuario.id,
           data: new Date().toISOString(),
           preExercicio,
           ambiente,
           posExercicio,
           resultado,
         });
+
+        setMensagemSync(
+          retorno.syncStatus === "synced"
+            ? "Avaliação salva e sincronizada."
+            : retorno.syncStatus === "pending"
+              ? "Avaliação salva offline. Será sincronizada quando houver conexão."
+              : "Avaliação salva localmente, mas houve erro ao sincronizar. Tente novamente pelo histórico.",
+        );
       } catch (e) {
         console.error("erro ao salvar:", e);
+        setMensagemSync(
+          "Não foi possível salvar a avaliação. Tente novamente antes de sair da tela.",
+        );
       }
     })();
   }, [ambiente, posExercicio, preExercicio, resultado, usuario?.id]);
@@ -192,6 +224,12 @@ export default function Resultado({ navigation, route }: any) {
               </View>
             )}
 
+            {mensagemSync ? (
+              <View style={s.syncBox}>
+                <Text style={s.syncText}>{mensagemSync}</Text>
+              </View>
+            ) : null}
+
             <View style={s.botoes}>
               <TouchableOpacity
                 style={s.btnSecundario}
@@ -299,6 +337,19 @@ const s = StyleSheet.create({
     fontSize: fontSize.sm,
     lineHeight: 19,
     marginBottom: 3,
+  },
+  syncBox: {
+    marginTop: spacing.md,
+    backgroundColor: "rgba(255,255,255,0.16)",
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.22)",
+  },
+  syncText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: "700",
   },
   botoes: {
     flexDirection: "row",

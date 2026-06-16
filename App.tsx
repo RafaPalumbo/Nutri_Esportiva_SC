@@ -4,6 +4,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import AppNavigator from "./src/navigation";
 import { AuthProvider } from "./src/context/AuthContext";
 import { initDatabase } from "./src/database";
+import SyncManager from "./src/components/SyncManager";
 
 export default function App() {
   useEffect(() => {
@@ -17,6 +18,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
+        <SyncManager />
         <StatusBar style="dark" translucent={false} />
         <AppNavigator />
       </AuthProvider>

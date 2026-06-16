@@ -1,5 +1,11 @@
 import { Avaliacao, Atleta, Equipe, UsuarioLocal } from "../types";
 import { authMode, supabase } from "../lib/supabase";
+import {
+  isErroRedeEsperado,
+  sinalizarConectividade,
+  verificarConectividade,
+} from "../services/network";
+import { abrirBancoSqlite } from "./sqlite";
 
 const isWeb =
   typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -8,14 +14,41 @@ const isWeb =
 let db: any = null;
 
 if (!isWeb) {
-  const SQLite = require("expo-sqlite");
-  db = SQLite.openDatabaseSync("deltah.db");
+  db = abrirBancoSqlite();
 }
 
 const USUARIOS_KEY = "usuarios_locais";
 const AVALIACOES_KEY_PREFIX = "avaliacoes_";
+const LEGACY_ATLETA_ID_FALLBACK = "1";
+const ERRO_OFFLINE_ESPERADO = "offline";
 
+export type SyncStatus = "pending" | "synced" | "error";
+
+export type ResultadoInserirAvaliacao = {
+  syncStatus: SyncStatus;
+  total: number;
+  synced: number;
+  errors: number;
+};
+
+type SyncMeta = {
+  remoteId?: string | null;
+  userId?: string | null;
+  syncStatus?: SyncStatus;
+  syncError?: string | null;
+  lastSyncAttempt?: string | null;
+};
+
+type AvaliacaoPendenteLocal = {
+  avaliacao: Avaliacao;
+  remoteId?: string | null;
+  userId?: string | null;
+  syncStatus: SyncStatus;
+};
+
+let syncEmAndamento = false;
 let sqliteInicializado = false;
+const avaliacaoListeners = new Set<() => void>();
 
 function keyAvaliacoes(atletaId: string) {
   return `${AVALIACOES_KEY_PREFIX}${atletaId}`;
@@ -34,6 +67,138 @@ function gerarDataPadraoNascimento(): string {
 
 function nowIso(): string {
   return new Date().toISOString();
+}
+
+function logSyncDebug(message: string, data?: unknown) {
+  if (process.env.NODE_ENV === "production") return;
+
+  if (data) {
+    console.log(`[Sync] ${message}`, data);
+    return;
+  }
+
+  console.log(`[Sync] ${message}`);
+}
+
+function logDbWarn(message: string, error?: unknown) {
+  if (process.env.NODE_ENV === "production") return;
+
+  if (error) {
+    console.warn(message, error);
+    return;
+  }
+
+  console.warn(message);
+}
+
+function notificarAtualizacaoAvaliacoes() {
+  for (const listener of avaliacaoListeners) {
+    try {
+      listener();
+    } catch (error) {
+      logDbWarn("[DB] Falha ao notificar atualização de avaliações:", error);
+    }
+  }
+}
+
+export function assinarAtualizacoesAvaliacoes(listener: () => void) {
+  avaliacaoListeners.add(listener);
+
+  return () => {
+    avaliacaoListeners.delete(listener);
+  };
+}
+
+function normalizarSyncStatus(
+  status?: string | null,
+  synced?: number | boolean | null,
+): SyncStatus {
+  if (status === "pending" || status === "synced" || status === "error") {
+    return status;
+  }
+
+  return synced === 1 || synced === true ? "synced" : "pending";
+}
+
+function aplicarSyncMeta(avaliacao: Avaliacao, meta?: SyncMeta): Avaliacao {
+  return {
+    ...avaliacao,
+    remoteId: meta?.remoteId ?? avaliacao.remoteId ?? null,
+    syncStatus:
+      meta?.syncStatus ??
+      avaliacao.syncStatus ??
+      (meta?.remoteId || avaliacao.remoteId ? "synced" : "pending"),
+    syncError: meta?.syncError ?? avaliacao.syncError ?? null,
+    lastSyncAttempt:
+      meta?.lastSyncAttempt ?? avaliacao.lastSyncAttempt ?? null,
+  };
+}
+
+function isAvaliacaoPendenteOuErro(avaliacao: Avaliacao): boolean {
+  return avaliacao.syncStatus === "pending" || avaliacao.syncStatus === "error";
+}
+
+function limparMetadadosSync(avaliacao: Avaliacao): Avaliacao {
+  const { remoteId, syncStatus, syncError, lastSyncAttempt, ...payload } =
+    avaliacao;
+
+  return payload;
+}
+
+function ordenarAvaliacoes(avaliacoes: Avaliacao[]) {
+  return [...avaliacoes].sort(
+    (a, b) => new Date(b.data).getTime() - new Date(a.data).getTime(),
+  );
+}
+
+function chavesAvaliacao(avaliacao: Avaliacao): string[] {
+  return avaliacao.remoteId
+    ? [avaliacao.id, avaliacao.remoteId]
+    : [avaliacao.id];
+}
+
+function registrarAvaliacaoPorChaves(
+  mapa: Map<string, Avaliacao>,
+  avaliacao: Avaliacao,
+) {
+  for (const chave of chavesAvaliacao(avaliacao)) {
+    mapa.set(chave, avaliacao);
+  }
+}
+
+function juntarSemDuplicar(locais: Avaliacao[], remotas: Avaliacao[]) {
+  const porId = new Map<string, Avaliacao>();
+
+  for (const avaliacao of remotas) {
+    registrarAvaliacaoPorChaves(porId, avaliacao);
+  }
+
+  for (const avaliacao of locais) {
+    const existente = chavesAvaliacao(avaliacao)
+      .map((chave) => porId.get(chave))
+      .find((item): item is Avaliacao => !!item);
+
+    if (!existente) {
+      registrarAvaliacaoPorChaves(porId, avaliacao);
+      continue;
+    }
+
+    if (avaliacao.syncStatus !== "synced") {
+      registrarAvaliacaoPorChaves(porId, {
+        ...existente,
+        ...avaliacao,
+        remoteId: existente.remoteId ?? avaliacao.remoteId ?? null,
+      });
+    }
+  }
+
+  const unicas = new Map<string, Avaliacao>();
+
+  for (const avaliacao of porId.values()) {
+    unicas.set(avaliacao.remoteId ?? avaliacao.id, avaliacao);
+  }
+
+  return ordenarAvaliacoes(Array.from(unicas.values()));
 }
 
 /**
@@ -77,8 +242,11 @@ export function initDatabase(): void {
       dados TEXT NOT NULL,
       remote_id TEXT,
       synced INTEGER NOT NULL DEFAULT 0,
+      sync_status TEXT NOT NULL DEFAULT 'pending',
+      sync_error TEXT,
       created_at TEXT,
-      updated_at TEXT
+      updated_at TEXT,
+      last_sync_attempt TEXT
     );
   `);
 
@@ -86,8 +254,11 @@ export function initDatabase(): void {
     `ALTER TABLE avaliacoes ADD COLUMN user_id TEXT`,
     `ALTER TABLE avaliacoes ADD COLUMN remote_id TEXT`,
     `ALTER TABLE avaliacoes ADD COLUMN synced INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE avaliacoes ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'pending'`,
+    `ALTER TABLE avaliacoes ADD COLUMN sync_error TEXT`,
     `ALTER TABLE avaliacoes ADD COLUMN created_at TEXT`,
     `ALTER TABLE avaliacoes ADD COLUMN updated_at TEXT`,
+    `ALTER TABLE avaliacoes ADD COLUMN last_sync_attempt TEXT`,
   ];
 
   for (const stmt of alterStatements) {
@@ -110,13 +281,130 @@ function garantirBancoLocal() {
 ========================= */
 function salvarCacheWeb(atletaId: string, avaliacoes: Avaliacao[]) {
   if (!isWeb) return;
-  localStorage.setItem(keyAvaliacoes(atletaId), JSON.stringify(avaliacoes));
+  localStorage.setItem(
+    keyAvaliacoes(atletaId),
+    JSON.stringify(ordenarAvaliacoes(avaliacoes)),
+  );
 }
 
 function carregarCacheWeb(atletaId: string): Avaliacao[] {
   if (!isWeb) return [];
-  const raw = localStorage.getItem(keyAvaliacoes(atletaId));
-  return raw ? (JSON.parse(raw) as Avaliacao[]) : [];
+  try {
+    const raw = localStorage.getItem(keyAvaliacoes(atletaId));
+    return raw ? ordenarAvaliacoes(JSON.parse(raw) as Avaliacao[]) : [];
+  } catch (error) {
+    logDbWarn("[DB][Web/Cache] Falha ao carregar cache local:", error);
+    return [];
+  }
+}
+
+function migrarAvaliacoesLegadasWeb(atletaIdLocal: string) {
+  if (!isWeb || !atletaIdLocal || atletaIdLocal === LEGACY_ATLETA_ID_FALLBACK) {
+    return;
+  }
+
+  const legadas = carregarCacheWeb(LEGACY_ATLETA_ID_FALLBACK);
+  if (legadas.length === 0) return;
+
+  const migraveis = legadas.filter(isAvaliacaoPendenteOuErro);
+  if (migraveis.length === 0) return;
+
+  const restantes = legadas.filter((avaliacao) => !isAvaliacaoPendenteOuErro(avaliacao));
+  const corrigidas = migraveis.map((avaliacao) =>
+    aplicarSyncMeta(
+      {
+        ...avaliacao,
+        atletaId: atletaIdLocal,
+      },
+      {
+        remoteId: avaliacao.remoteId ?? null,
+        syncStatus: avaliacao.syncStatus ?? "pending",
+        syncError: avaliacao.syncError ?? null,
+        lastSyncAttempt: avaliacao.lastSyncAttempt ?? null,
+      },
+    ),
+  );
+
+  const atuais = carregarCacheWeb(atletaIdLocal);
+  salvarCacheWeb(atletaIdLocal, juntarSemDuplicar(corrigidas, atuais));
+
+  if (restantes.length > 0) {
+    salvarCacheWeb(LEGACY_ATLETA_ID_FALLBACK, restantes);
+  } else {
+    localStorage.removeItem(keyAvaliacoes(LEGACY_ATLETA_ID_FALLBACK));
+  }
+}
+
+function listarAvaliacoesWebTodas(): Avaliacao[] {
+  if (!isWeb) return [];
+
+  const avaliacoes: Avaliacao[] = [];
+
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith(AVALIACOES_KEY_PREFIX)) continue;
+
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+
+      avaliacoes.push(...(JSON.parse(raw) as Avaliacao[]));
+    } catch (error) {
+      logDbWarn("[DB][Web/Cache] Falha ao ler avaliações locais:", error);
+    }
+  }
+
+  return avaliacoes;
+}
+
+function salvarAvaliacaoCacheWeb(avaliacao: Avaliacao, meta?: SyncMeta) {
+  if (!isWeb) return;
+
+  const avaliacaoComMeta = aplicarSyncMeta(avaliacao, meta);
+  const existentes = carregarCacheWeb(avaliacaoComMeta.atletaId);
+  const semDuplicado = existentes.filter((a) => a.id !== avaliacaoComMeta.id);
+  semDuplicado.unshift(avaliacaoComMeta);
+  salvarCacheWeb(avaliacaoComMeta.atletaId, semDuplicado);
+}
+
+function atualizarSyncWeb(
+  avaliacaoId: string,
+  meta: Required<Pick<SyncMeta, "syncStatus" | "lastSyncAttempt">> &
+    Pick<SyncMeta, "remoteId" | "syncError" | "userId">,
+) {
+  if (!isWeb) return;
+
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith(AVALIACOES_KEY_PREFIX)) continue;
+
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+
+      const avaliacoes = JSON.parse(raw) as Avaliacao[];
+      const atualizadas = avaliacoes.map((avaliacao) =>
+        avaliacao.id === avaliacaoId ? aplicarSyncMeta(avaliacao, meta) : avaliacao,
+      );
+
+      localStorage.setItem(key, JSON.stringify(ordenarAvaliacoes(atualizadas)));
+    } catch (error) {
+      logDbWarn("[DB][Web/Cache] Falha ao atualizar status sync:", error);
+    }
+  }
+}
+
+function listarPendentesWeb(): AvaliacaoPendenteLocal[] {
+  return listarAvaliacoesWebTodas()
+    .filter(
+      (avaliacao) =>
+        avaliacao.syncStatus === "pending" || avaliacao.syncStatus === "error",
+    )
+    .map((avaliacao) => ({
+      avaliacao,
+      remoteId: avaliacao.remoteId ?? null,
+      syncStatus: avaliacao.syncStatus ?? "pending",
+    }));
 }
 
 /* =========================
@@ -128,6 +416,9 @@ type CacheSqliteOptions = {
   userId?: string | null;
   atletaIdLocal?: string; // SEMPRE obrigatório no insert efetivo
   synced?: number;
+  syncStatus?: SyncStatus;
+  syncError?: string | null;
+  lastSyncAttempt?: string | null;
 };
 
 function salvarCacheSqlite(avaliacao: Avaliacao, opts?: CacheSqliteOptions) {
@@ -147,30 +438,43 @@ function salvarCacheSqlite(avaliacao: Avaliacao, opts?: CacheSqliteOptions) {
 
   const remoteId = opts?.remoteId ?? null;
   const userId = opts?.userId ?? null;
-  const synced = opts?.synced ?? 0;
+  const syncStatus = opts?.syncStatus ?? (opts?.synced === 1 ? "synced" : "pending");
+  const synced = syncStatus === "synced" ? 1 : 0;
   const createdAt = avaliacao.data || nowIso();
   const updatedAt = nowIso();
+  const avaliacaoComMeta = aplicarSyncMeta(avaliacao, {
+    remoteId,
+    userId,
+    syncStatus,
+    syncError: opts?.syncError ?? null,
+    lastSyncAttempt: opts?.lastSyncAttempt ?? avaliacao.lastSyncAttempt ?? null,
+  });
 
   db.runSync(
     `INSERT OR REPLACE INTO avaliacoes
-      (id, atletaId, user_id, data, dados, remote_id, synced, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (
+        id, atletaId, user_id, data, dados, remote_id, synced, sync_status,
+        sync_error, created_at, updated_at, last_sync_attempt
+      )
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      avaliacao.id,
+      avaliacaoComMeta.id,
       atletaIdLocal,
       userId,
-      avaliacao.data,
-      JSON.stringify(avaliacao),
+      avaliacaoComMeta.data,
+      JSON.stringify(avaliacaoComMeta),
       remoteId,
       synced,
+      syncStatus,
+      opts?.syncError ?? null,
       createdAt,
       updatedAt,
+      opts?.lastSyncAttempt ?? avaliacao.lastSyncAttempt ?? null,
     ],
   );
 }
 
-function substituirCacheSqlitePorAtleta(
-  atletaIdLocal: string,
+function mesclarCacheSqliteComRemotas(
   avaliacoes: Array<{
     avaliacao: Avaliacao;
     remoteId?: string | null;
@@ -180,14 +484,13 @@ function substituirCacheSqlitePorAtleta(
   if (isWeb) return;
   garantirBancoLocal();
 
-  db.runSync(`DELETE FROM avaliacoes WHERE atletaId = ?`, [atletaIdLocal]);
-
   for (const item of avaliacoes) {
     salvarCacheSqlite(item.avaliacao, {
-      atletaIdLocal,
+      atletaIdLocal: item.avaliacao.atletaId,
       remoteId: item.remoteId ?? null,
       userId: item.userId ?? null,
-      synced: 1,
+      syncStatus: "synced",
+      syncError: null,
     });
   }
 }
@@ -198,15 +501,208 @@ function carregarCacheSqlite(atletaId: string): Avaliacao[] {
 
   try {
     const rows = db.getAllSync(
-      `SELECT dados FROM avaliacoes WHERE atletaId = ? ORDER BY data DESC`,
+      `SELECT dados, remote_id, user_id, synced, sync_status, sync_error,
+        last_sync_attempt
+       FROM avaliacoes
+       WHERE atletaId = ?
+       ORDER BY data DESC`,
       [atletaId],
-    ) as { dados: string }[];
+    ) as Array<{
+      dados: string;
+      remote_id?: string | null;
+      user_id?: string | null;
+      synced?: number;
+      sync_status?: string | null;
+      sync_error?: string | null;
+      last_sync_attempt?: string | null;
+    }>;
 
     if (!rows || rows.length === 0) return [];
-    return rows.map((r) => JSON.parse(r.dados) as Avaliacao);
+    return rows.map((r) =>
+      aplicarSyncMeta(JSON.parse(r.dados) as Avaliacao, {
+        remoteId: r.remote_id ?? null,
+        userId: r.user_id ?? null,
+        syncStatus: normalizarSyncStatus(r.sync_status, r.synced),
+        syncError: r.sync_error ?? null,
+        lastSyncAttempt: r.last_sync_attempt ?? null,
+      }),
+    );
   } catch (e) {
-    console.error("[DB][SQLite/Cache] Falha ao carregar cache local:", e);
+    logDbWarn("[DB][SQLite/Cache] Falha ao carregar cache local:", e);
     return [];
+  }
+}
+
+function migrarAvaliacoesLegadasSqlite(atletaIdLocal: string) {
+  if (isWeb || !atletaIdLocal || atletaIdLocal === LEGACY_ATLETA_ID_FALLBACK) {
+    return;
+  }
+
+  garantirBancoLocal();
+
+  try {
+    const rows = db.getAllSync(
+      `SELECT id, dados, remote_id, user_id, synced, sync_status, sync_error,
+        last_sync_attempt
+       FROM avaliacoes
+       WHERE atletaId = ?
+         AND (sync_status IN ('pending', 'error') OR synced = 0)`,
+      [LEGACY_ATLETA_ID_FALLBACK],
+    ) as Array<{
+      id: string;
+      dados: string;
+      remote_id?: string | null;
+      user_id?: string | null;
+      synced?: number;
+      sync_status?: string | null;
+      sync_error?: string | null;
+      last_sync_attempt?: string | null;
+    }>;
+
+    for (const row of rows) {
+      const syncStatus = normalizarSyncStatus(row.sync_status, row.synced);
+      if (syncStatus !== "pending" && syncStatus !== "error") continue;
+
+      const avaliacao = aplicarSyncMeta(
+        {
+          ...(JSON.parse(row.dados) as Avaliacao),
+          atletaId: atletaIdLocal,
+        },
+        {
+          remoteId: row.remote_id ?? null,
+          userId: row.user_id ?? null,
+          syncStatus,
+          syncError: row.sync_error ?? null,
+          lastSyncAttempt: row.last_sync_attempt ?? null,
+        },
+      );
+
+      db.runSync(
+        `UPDATE avaliacoes
+            SET atletaId = ?,
+                dados = ?,
+                updated_at = ?
+          WHERE id = ?`,
+        [atletaIdLocal, JSON.stringify(avaliacao), nowIso(), row.id],
+      );
+    }
+  } catch (error) {
+    logDbWarn("[DB][SQLite/Cache] Falha ao migrar avaliações locais:", error);
+  }
+}
+
+function migrarAvaliacoesLegadas(atletaIdLocal: string) {
+  if (isWeb) {
+    migrarAvaliacoesLegadasWeb(atletaIdLocal);
+    return;
+  }
+
+  migrarAvaliacoesLegadasSqlite(atletaIdLocal);
+}
+
+function atualizarSyncSqlite(
+  avaliacaoId: string,
+  meta: Required<Pick<SyncMeta, "syncStatus" | "lastSyncAttempt">> &
+    Pick<SyncMeta, "remoteId" | "syncError" | "userId">,
+) {
+  if (isWeb) return;
+  garantirBancoLocal();
+
+  const row = db.getFirstSync(`SELECT dados FROM avaliacoes WHERE id = ?`, [
+    avaliacaoId,
+  ]) as { dados: string } | null;
+
+  const avaliacao = row?.dados
+    ? aplicarSyncMeta(JSON.parse(row.dados) as Avaliacao, meta)
+    : null;
+
+  db.runSync(
+    `UPDATE avaliacoes
+       SET remote_id = COALESCE(?, remote_id),
+           user_id = COALESCE(?, user_id),
+           synced = ?,
+           sync_status = ?,
+           sync_error = ?,
+           last_sync_attempt = ?,
+           updated_at = ?,
+           dados = COALESCE(?, dados)
+     WHERE id = ?`,
+    [
+      meta.remoteId ?? null,
+      meta.userId ?? null,
+      meta.syncStatus === "synced" ? 1 : 0,
+      meta.syncStatus,
+      meta.syncError ?? null,
+      meta.lastSyncAttempt,
+      nowIso(),
+      avaliacao ? JSON.stringify(avaliacao) : null,
+      avaliacaoId,
+    ],
+  );
+}
+
+function listarPendentesSqlite(): AvaliacaoPendenteLocal[] {
+  if (isWeb) return [];
+  garantirBancoLocal();
+
+  const rows = db.getAllSync(
+    `SELECT dados, remote_id, user_id, synced, sync_status
+       FROM avaliacoes
+      WHERE sync_status IN ('pending', 'error') OR synced = 0
+      ORDER BY created_at ASC`,
+  ) as Array<{
+    dados: string;
+    remote_id?: string | null;
+    user_id?: string | null;
+    synced?: number;
+    sync_status?: string | null;
+  }>;
+
+  return rows.map((row) => {
+    const syncStatus = normalizarSyncStatus(row.sync_status, row.synced);
+    const avaliacao = aplicarSyncMeta(JSON.parse(row.dados) as Avaliacao, {
+      remoteId: row.remote_id ?? null,
+      userId: row.user_id ?? null,
+      syncStatus,
+    });
+
+    return {
+      avaliacao,
+      remoteId: row.remote_id ?? null,
+      userId: row.user_id ?? null,
+      syncStatus,
+    };
+  });
+}
+
+function limparCacheSqliteSincronizadoAusente(
+  atletaIdLocal: string,
+  idsRemotosAtivos: string[],
+) {
+  if (isWeb) return;
+  garantirBancoLocal();
+
+  try {
+    if (idsRemotosAtivos.length === 0) {
+      db.runSync(
+        `DELETE FROM avaliacoes
+          WHERE atletaId = ?
+            AND (sync_status = 'synced' OR synced = 1)`,
+        [atletaIdLocal],
+      );
+      return;
+    }
+
+    const placeholders = idsRemotosAtivos.map(() => "?").join(", ");
+    db.runSync(
+      `DELETE FROM avaliacoes
+        WHERE atletaId = ?
+          AND (sync_status = 'synced' OR synced = 1)
+          AND id NOT IN (${placeholders})`,
+      [atletaIdLocal, ...idsRemotosAtivos],
+    );
+  } catch (error) {
+    logDbWarn("[DB][SQLite/Cache] Falha ao limpar cache sincronizado:", error);
   }
 }
 
@@ -378,83 +874,262 @@ async function garantirAtletaRemoto(params: {
   return criado.id;
 }
 
+type UsuarioSupabase = {
+  id: string;
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+};
+
+function mensagemErroSync(error: unknown) {
+  if (error instanceof Error) return error.message;
+
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof (error as { message?: unknown }).message === "string"
+  ) {
+    return (error as { message: string }).message;
+  }
+
+  return "Erro desconhecido ao sincronizar.";
+}
+
+async function obterUsuarioSupabaseAtual(): Promise<UsuarioSupabase | null> {
+  if (authMode !== "supabase" || !supabase) return null;
+
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+
+  if (error) {
+    throw new Error(`Falha ao obter sessão: ${error.message}`);
+  }
+
+  return session?.user
+    ? {
+        id: session.user.id,
+        email: session.user.email ?? undefined,
+        user_metadata: session.user.user_metadata,
+      }
+    : null;
+}
+
+async function buscarAvaliacaoRemotaPorClientId(userId: string, clientId: string) {
+  if (!supabase) throw new Error("Supabase indisponível.");
+
+  const online = await verificarConectividade();
+  if (!online) throw new Error(ERRO_OFFLINE_ESPERADO);
+
+  const { data, error } = await supabase
+    .from("avaliacoes")
+    .select("id, atleta_id, user_id, data, dados, updated_at, client_id, deleted_at")
+    .eq("user_id", userId)
+    .eq("client_id", clientId)
+    .is("deleted_at", null)
+    .limit(1)
+    .maybeSingle();
+
+  sinalizarConectividade(!isErroRedeEsperado(error));
+
+  if (error) {
+    throw new Error(`Falha ao buscar avaliação remota: ${error.message}`);
+  }
+
+  return data;
+}
+
+async function enviarAvaliacaoParaSupabase(
+  avaliacao: Avaliacao,
+  user: UsuarioSupabase,
+) {
+  if (!supabase) throw new Error("Supabase indisponível.");
+
+  const online = await verificarConectividade();
+  if (!online) throw new Error(ERRO_OFFLINE_ESPERADO);
+
+  if (avaliacao.remoteId) {
+    return {
+      id: avaliacao.remoteId,
+      user_id: user.id,
+      client_id: avaliacao.id,
+    };
+  }
+
+  const existente = await buscarAvaliacaoRemotaPorClientId(user.id, avaliacao.id);
+
+  if (existente?.id) {
+    return existente;
+  }
+
+  const atletaIdRemoto = await garantirAtletaRemoto({
+    userId: user.id,
+    nomeUsuario: (user.user_metadata?.nome as string | undefined) ?? undefined,
+    emailUsuario: user.email ?? undefined,
+  });
+
+  const payloadRemoto = {
+    user_id: user.id,
+    atleta_id: atletaIdRemoto,
+    client_id: avaliacao.id,
+    data: avaliacao.data || nowIso(),
+    dados: limparMetadadosSync(avaliacao),
+    updated_at: nowIso(),
+  };
+
+  const { data: remoto, error } = await supabase
+    .from("avaliacoes")
+    .insert(payloadRemoto)
+    .select("id, atleta_id, user_id, data, dados, updated_at, client_id, deleted_at")
+    .single();
+
+  sinalizarConectividade(!isErroRedeEsperado(error));
+
+  if (error) {
+    const conflito = await buscarAvaliacaoRemotaPorClientId(user.id, avaliacao.id);
+
+    if (conflito?.id) {
+      return conflito;
+    }
+
+    throw new Error(error.message);
+  }
+
+  return remoto;
+}
+
+function marcarSyncLocal(
+  avaliacao: Avaliacao,
+  meta: Required<Pick<SyncMeta, "syncStatus" | "lastSyncAttempt">> &
+    Pick<SyncMeta, "remoteId" | "syncError" | "userId">,
+) {
+  if (isWeb) {
+    atualizarSyncWeb(avaliacao.id, meta);
+    return;
+  }
+
+  atualizarSyncSqlite(avaliacao.id, meta);
+}
+
+function listarPendentesLocais() {
+  return isWeb ? listarPendentesWeb() : listarPendentesSqlite();
+}
+
+export function listarAvaliacoesLocaisPorAtleta(atletaIdLocal: string): Avaliacao[] {
+  if (!atletaIdLocal) return [];
+
+  migrarAvaliacoesLegadas(atletaIdLocal);
+
+  return isWeb
+    ? carregarCacheWeb(atletaIdLocal)
+    : carregarCacheSqlite(atletaIdLocal);
+}
+
 /* =========================
    Avaliações (Supabase principal + cache local/offline)
 ========================= */
-export async function inserirAvaliacao(avaliacao: Avaliacao): Promise<void> {
+export async function inserirAvaliacao(
+  avaliacao: Avaliacao,
+): Promise<ResultadoInserirAvaliacao> {
+  const avaliacaoPendente = aplicarSyncMeta(avaliacao, {
+    syncStatus: "pending",
+    syncError: null,
+    remoteId: avaliacao.remoteId ?? null,
+  });
+
   // 1) cache local primeiro (não derruba fluxo se falhar)
   try {
     if (isWeb) {
-      const existentes = carregarCacheWeb(avaliacao.atletaId);
-      const semDuplicado = existentes.filter((a) => a.id !== avaliacao.id);
-      semDuplicado.unshift(avaliacao);
-      salvarCacheWeb(avaliacao.atletaId, semDuplicado);
+      salvarAvaliacaoCacheWeb(avaliacaoPendente, {
+        syncStatus: "pending",
+        syncError: null,
+      });
     } else {
-      salvarCacheSqlite(avaliacao, {
-        atletaIdLocal: avaliacao.atletaId,
-        synced: 0,
+      salvarCacheSqlite(avaliacaoPendente, {
+        atletaIdLocal: avaliacaoPendente.atletaId,
+        syncStatus: "pending",
+        syncError: null,
       });
     }
+
+    notificarAtualizacaoAvaliacoes();
   } catch (e) {
-    console.warn("[DB][SQLite/Cache] Falha ao salvar cache local:", e);
+    logDbWarn("[DB][Cache] Falha ao salvar avaliação local:", e);
   }
 
-  // 2) remoto Supabase (fonte principal)
-  if (authMode === "supabase" && supabase) {
-    try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+  const online = await verificarConectividade();
+  if (!online) {
+    logSyncDebug("Avaliação salva offline.", { id: avaliacaoPendente.id });
+    return { syncStatus: "pending", total: 1, synced: 0, errors: 0 };
+  }
 
-      const user = session?.user;
-      if (!user?.id) return;
+  try {
+    const resultado = await syncPendingAvaliacoes();
 
-      const atletaIdRemoto = await garantirAtletaRemoto({
-        userId: user.id,
-        nomeUsuario: (user.user_metadata?.nome as string | undefined) ?? undefined,
-        emailUsuario: user.email ?? undefined,
-      });
-
-      const payloadRemoto = {
-        user_id: user.id, // UUID auth
-        atleta_id: atletaIdRemoto, // UUID existente em atletas
-        data: avaliacao.data || nowIso(),
-        dados: avaliacao,
-        updated_at: nowIso(),
+    if (resultado.synced > 0 && resultado.errors === 0) {
+      return {
+        syncStatus: "synced",
+        total: resultado.total,
+        synced: resultado.synced,
+        errors: resultado.errors,
       };
-
-      const { data: remoto, error } = await supabase
-        .from("avaliacoes")
-        .insert(payloadRemoto)
-        .select("id, atleta_id, user_id, data, dados, updated_at")
-        .single();
-
-      if (error) {
-        console.error("[DB][Supabase] Falha ao salvar avaliação remota:", error);
-        return;
-      }
-
-      // 3) sincroniza cache local com ids remotos (sem quebrar app)
-      try {
-        if (!isWeb && remoto) {
-          salvarCacheSqlite(avaliacao, {
-            atletaIdLocal: avaliacao.atletaId, // local sempre camelCase NOT NULL
-            remoteId: remoto.id ?? null,       // UUID remoto da avaliação
-            userId: remoto.user_id ?? user.id,
-            synced: 1,
-          });
-        }
-      } catch (e) {
-        console.warn("[DB][SQLite/Cache] Falha ao sincronizar após save remoto:", e);
-      }
-    } catch (e) {
-      console.error("[DB][Supabase] Exceção ao salvar avaliação remota:", e);
     }
+
+    if (resultado.errors > 0) {
+      return {
+        syncStatus: "error",
+        total: resultado.total,
+        synced: resultado.synced,
+        errors: resultado.errors,
+      };
+    }
+
+    return {
+      syncStatus: "pending",
+      total: resultado.total,
+      synced: resultado.synced,
+      errors: resultado.errors,
+    };
+  } catch (e) {
+    const mensagem = mensagemErroSync(e);
+    const tentativa = nowIso();
+
+    if (isErroRedeEsperado(e)) {
+      logSyncDebug("Sync imediato adiado por falha de rede.", e);
+      marcarSyncLocal(avaliacaoPendente, {
+        syncStatus: "pending",
+        syncError: null,
+        lastSyncAttempt: tentativa,
+      });
+      notificarAtualizacaoAvaliacoes();
+      return { syncStatus: "pending", total: 1, synced: 0, errors: 0 };
+    }
+
+    logDbWarn("[DB][Supabase] Exceção ao salvar avaliação remota:", e);
+    marcarSyncLocal(avaliacaoPendente, {
+      syncStatus: "error",
+      syncError: mensagem,
+      lastSyncAttempt: tentativa,
+    });
+    notificarAtualizacaoAvaliacoes();
+    return { syncStatus: "error", total: 1, synced: 0, errors: 1 };
   }
 }
 
 export async function listarAvaliacoesPorAtleta(atletaIdLocal: string): Promise<Avaliacao[]> {
-  // 1) Supabase primeiro
+  const locais = listarAvaliacoesLocaisPorAtleta(atletaIdLocal);
+
+  const online = await verificarConectividade();
+  if (!online) {
+    logSyncDebug("Histórico carregado em modo offline.", {
+      atletaId: atletaIdLocal,
+      locais: locais.length,
+    });
+    return locais;
+  }
+
+  // Supabase só é consultado depois do cache local e com conexão disponível.
   if (authMode === "supabase" && supabase) {
     try {
       const {
@@ -465,26 +1140,54 @@ export async function listarAvaliacoesPorAtleta(atletaIdLocal: string): Promise<
       if (userId) {
         const { data, error } = await supabase
           .from("avaliacoes")
-          .select("id, atleta_id, user_id, data, dados, updated_at")
+          .select("id, atleta_id, user_id, data, dados, updated_at, client_id, deleted_at")
           .eq("user_id", userId)
+          .is("deleted_at", null)
           .order("data", { ascending: false });
 
+        sinalizarConectividade(!isErroRedeEsperado(error));
+
         if (error) {
-          console.error("[DB][Supabase] Falha ao buscar avaliações:", error);
+          if (isErroRedeEsperado(error)) {
+            logSyncDebug("Busca remota ignorada por falha de rede.", error);
+            return locais;
+          }
+
+          logDbWarn("[DB][Supabase] Falha ao buscar avaliações:", error);
+          return locais;
         } else if (data) {
           // App ainda usa atletaId local no JSON em dados
           const remotas = data
-            .map((row: any) => row.dados as Avaliacao)
-            .filter(Boolean)
+            .map((row: any) => {
+              const dados = row.dados as Avaliacao | null;
+              if (!dados) return null;
+
+              return aplicarSyncMeta(dados, {
+                remoteId: row.id ?? null,
+                userId: row.user_id ?? userId,
+                syncStatus: "synced",
+                syncError: null,
+              });
+            })
+            .filter((a): a is Avaliacao => !!a)
             .filter((a) => a.atletaId === atletaIdLocal);
+          const locaisPendentes = locais.filter(isAvaliacaoPendenteOuErro);
+          const mescladas = juntarSemDuplicar(locaisPendentes, remotas);
 
           // sincroniza cache local com mapeamento correto
           try {
             if (isWeb) {
-              salvarCacheWeb(atletaIdLocal, remotas);
+              salvarCacheWeb(atletaIdLocal, mescladas);
             } else {
+              limparCacheSqliteSincronizadoAusente(
+                atletaIdLocal,
+                remotas.map((avaliacao) => avaliacao.id),
+              );
+
               const paraCache = remotas.map((a) => {
-                const remotoRow = data.find((r: any) => (r.dados as Avaliacao).id === a.id);
+                const remotoRow = data.find(
+                  (r: any) => (r.dados as Avaliacao | null)?.id === a.id,
+                );
                 return {
                   avaliacao: a,
                   remoteId: remotoRow?.id ?? null,
@@ -492,26 +1195,118 @@ export async function listarAvaliacoesPorAtleta(atletaIdLocal: string): Promise<
                 };
               });
 
-              substituirCacheSqlitePorAtleta(atletaIdLocal, paraCache);
+              mesclarCacheSqliteComRemotas(paraCache);
             }
           } catch (e) {
-            console.warn("[DB][SQLite/Cache] Falha ao sincronizar cache local:", e);
+            logDbWarn("[DB][Cache] Falha ao sincronizar cache local:", e);
           }
 
-          return remotas; // inclusive []
+          return mescladas; // inclusive []
         }
       }
     } catch (e) {
-      console.error("[DB][Supabase] Exceção ao buscar avaliações:", e);
+      if (isErroRedeEsperado(e)) {
+        logSyncDebug("Busca remota interrompida por rede indisponível.", e);
+        return locais;
+      }
+
+      logDbWarn("[DB][Supabase] Exceção ao buscar avaliações:", e);
+      return locais;
     }
   }
 
-  // 2) fallback local
+  return locais;
+}
+
+export async function syncPendingAvaliacoes(): Promise<{
+  total: number;
+  synced: number;
+  errors: number;
+}> {
+  if (syncEmAndamento) {
+    return { total: 0, synced: 0, errors: 0 };
+  }
+
+  syncEmAndamento = true;
+  let deveNotificar = false;
+
   try {
-    if (isWeb) return carregarCacheWeb(atletaIdLocal);
-    return carregarCacheSqlite(atletaIdLocal);
-  } catch (e) {
-    console.warn("[DB][SQLite/Cache] Falha no fallback local:", e);
-    return [];
+    const user = await obterUsuarioSupabaseAtual();
+    if (!user?.id) {
+      return { total: 0, synced: 0, errors: 0 };
+    }
+
+    const online = await verificarConectividade();
+    if (!online) {
+      return { total: 0, synced: 0, errors: 0 };
+    }
+
+    const pendentes = listarPendentesLocais();
+    let synced = 0;
+    let errors = 0;
+
+    for (const item of pendentes) {
+      const tentativa = nowIso();
+
+      try {
+        const remoto = await enviarAvaliacaoParaSupabase(item.avaliacao, user);
+
+        marcarSyncLocal(item.avaliacao, {
+          remoteId: remoto?.id ?? item.remoteId ?? null,
+          userId: user.id,
+          syncStatus: "synced",
+          syncError: null,
+          lastSyncAttempt: tentativa,
+        });
+
+        deveNotificar = true;
+        synced += 1;
+      } catch (error) {
+        const mensagem = mensagemErroSync(error);
+
+        if (isErroRedeEsperado(error)) {
+          sinalizarConectividade(false);
+          logSyncDebug("Sync pausado por rede indisponível.", {
+            id: item.avaliacao.id,
+            error,
+          });
+
+          marcarSyncLocal(item.avaliacao, {
+            remoteId: item.remoteId ?? null,
+            userId: user.id,
+            syncStatus: "pending",
+            syncError: null,
+            lastSyncAttempt: tentativa,
+          });
+
+          deveNotificar = true;
+          break;
+        }
+
+        errors += 1;
+
+        logSyncDebug("Falha ao sincronizar avaliação.", {
+          id: item.avaliacao.id,
+          error,
+        });
+
+        marcarSyncLocal(item.avaliacao, {
+          remoteId: item.remoteId ?? null,
+          userId: user.id,
+          syncStatus: "error",
+          syncError: mensagem,
+          lastSyncAttempt: tentativa,
+        });
+
+        deveNotificar = true;
+      }
+    }
+
+    return { total: pendentes.length, synced, errors };
+  } finally {
+    syncEmAndamento = false;
+    if (deveNotificar) {
+      notificarAtualizacaoAvaliacoes();
+    }
   }
 }

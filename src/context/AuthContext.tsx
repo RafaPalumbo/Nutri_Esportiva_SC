@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { Platform } from "react-native";
 import {
   obterToken,
   removerToken,
@@ -7,7 +8,7 @@ import {
   decodificarToken,
   Usuario,
 } from "../auth";
-import { authMode, supabase } from "../lib/supabase";
+import { authMode, logAuthDebug, supabase } from "../lib/supabase";
 
 interface AuthContextData {
   usuario: Usuario | null;
@@ -93,6 +94,7 @@ function obterRedirectRecuperacaoSenha() {
   // Configure no Supabase Dashboard em Authentication > URL Configuration > Redirect URLs:
   // http://localhost:8081/**, deltah://redefinir-senha e futuramente a URL de produção.
   if (
+    Platform.OS === "web" &&
     typeof window !== "undefined" &&
     window.location?.origin &&
     window.location.origin !== "null"
@@ -104,11 +106,24 @@ function obterRedirectRecuperacaoSenha() {
 }
 
 function mensagemErroAtualizacaoSenha(mensagem?: string) {
+  const mensagemNormalizada = mensagem?.toLowerCase() ?? "";
+
   if (
-    mensagem?.toLowerCase().includes("session") ||
-    mensagem?.toLowerCase().includes("jwt")
+    mensagemNormalizada.includes("session") ||
+    mensagemNormalizada.includes("jwt") ||
+    mensagemNormalizada.includes("token") ||
+    mensagemNormalizada.includes("expired") ||
+    mensagemNormalizada.includes("invalid")
   ) {
     return "Link de recuperação expirado ou inválido. Solicite um novo link.";
+  }
+
+  if (
+    mensagemNormalizada.includes("password") ||
+    mensagemNormalizada.includes("senha") ||
+    mensagemNormalizada.includes("weak")
+  ) {
+    return "A nova senha não atende aos requisitos de segurança. Tente uma senha mais forte.";
   }
 
   return "Não foi possível atualizar a senha. Solicite um novo link e tente novamente.";
@@ -125,36 +140,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     async function verificarSessao() {
       if (authMode === "supabase" && supabase) {
-        const { data, error } = await supabase.auth.getSession();
+        try {
+          const { data, error } = await supabase.auth.getSession();
 
-        if (!ativo) return;
+          if (!ativo) return;
 
-        if (!error && data.session?.user) {
-          const user = data.session.user;
-          setUsuario(mapSupabaseUserToUsuario(user));
-          setToken(data.session.access_token ?? null);
+          if (error) {
+            logAuthDebug("Falha ao recuperar sessão inicial.", error);
+          }
 
-          await registrarConsentimentoSeNecessario(user.id);
+          if (!error && data.session?.user) {
+            const user = data.session.user;
+            setUsuario(mapSupabaseUserToUsuario(user));
+            setToken(data.session.access_token ?? null);
+
+            await registrarConsentimentoSeNecessario(user.id);
+          }
+
+          const { data: listener } = supabase.auth.onAuthStateChange(
+            (event, session) => {
+              if (!ativo) return;
+
+              if (event === "PASSWORD_RECOVERY") {
+                logAuthDebug("Sessão de recuperação de senha detectada.");
+              }
+
+              if (session?.user) {
+                setUsuario(mapSupabaseUserToUsuario(session.user));
+                setToken(session.access_token ?? null);
+
+                setTimeout(() => {
+                  registrarConsentimentoSeNecessario(session.user.id).catch(
+                    (error) =>
+                      logAuthDebug("Falha ao registrar consentimento.", error),
+                  );
+                }, 0);
+              } else {
+                setUsuario(null);
+                setToken(null);
+              }
+            },
+          );
+
+          unsubscribe = () => listener.subscription.unsubscribe();
+        } catch (error) {
+          if (ativo) {
+            logAuthDebug("Exceção ao preparar sessão Supabase.", error);
+          }
+        } finally {
+          if (ativo) {
+            setCarregando(false);
+          }
         }
 
-        const { data: listener } = supabase.auth.onAuthStateChange(
-          async (_event, session) => {
-            if (!ativo) return;
-
-            if (session?.user) {
-              setUsuario(mapSupabaseUserToUsuario(session.user));
-              setToken(session.access_token ?? null);
-
-              await registrarConsentimentoSeNecessario(session.user.id);
-            } else {
-              setUsuario(null);
-              setToken(null);
-            }
-          },
-        );
-
-        unsubscribe = () => listener.subscription.unsubscribe();
-        setCarregando(false);
         return;
       }
 
@@ -255,21 +293,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const emailNormalizado = email.trim().toLowerCase();
 
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      emailNormalizado,
-      {
-        redirectTo: obterRedirectRecuperacaoSenha(),
-      },
-    );
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        emailNormalizado,
+        {
+          redirectTo: obterRedirectRecuperacaoSenha(),
+        },
+      );
 
-    if (error) {
+      if (error) {
+        logAuthDebug("Falha ao enviar e-mail de recuperação.", error);
+        return {
+          erro:
+            "Não foi possível enviar o link de recuperação agora. Tente novamente em alguns instantes.",
+        };
+      }
+
+      return {};
+    } catch (error) {
+      logAuthDebug("Exceção ao enviar e-mail de recuperação.", error);
       return {
         erro:
           "Não foi possível enviar o link de recuperação agora. Tente novamente em alguns instantes.",
       };
     }
-
-    return {};
   }
 
   async function atualizarSenha(novaSenha: string) {
@@ -277,29 +324,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { erro: "Auth Supabase não configurado." };
     }
 
-    const { data: sessaoData, error: erroSessao } =
-      await supabase.auth.getSession();
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: novaSenha,
+      });
 
-    if (erroSessao || !sessaoData.session) {
+      if (error) {
+        logAuthDebug("Erro ao atualizar senha.", error);
+        return { erro: mensagemErroAtualizacaoSenha(error.message) };
+      }
+
+      return {};
+    } catch (error) {
+      logAuthDebug("Exceção ao atualizar senha.", error);
       return {
-        erro: "Link de recuperação expirado ou inválido. Solicite um novo link.",
+        erro:
+          "Não foi possível atualizar a senha. Solicite um novo link e tente novamente.",
       };
     }
-
-    const { error } = await supabase.auth.updateUser({
-      password: novaSenha,
-    });
-
-    if (error) {
-      return { erro: mensagemErroAtualizacaoSenha(error.message) };
-    }
-
-    return {};
   }
 
   async function logout() {
     if (authMode === "supabase" && supabase) {
-      await supabase.auth.signOut();
+      try {
+        await supabase.auth.signOut();
+      } catch (error) {
+        logAuthDebug("Falha ao encerrar sessão Supabase.", error);
+      }
     }
 
     await removerToken();
