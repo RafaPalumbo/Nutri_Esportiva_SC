@@ -9,42 +9,52 @@ export interface Atleta {
 export type ExposicaoSolar = "baixa" | "moderada" | "alta";
 
 export interface DadosAmbiente {
-  temperatura: number; // °C
-  umidade: number; // %
+  temperatura: number;
+  umidade: number;
   cidade: string;
-  sensacaoTermica?: number; // °C
-  vento?: number; // km/h
+  sensacaoTermica?: number;
+  vento?: number;
   exposicaoSolar?: ExposicaoSolar;
-  tempMax?: number; // °C
-  tempMin?: number; // °C
+  tempMax?: number;
+  tempMin?: number;
   chuva?: boolean;
+}
+
+export interface ChecklistPadronizacao {
+  bexigaEsvaziada: boolean;
+  mesmaBalanca: boolean;
+  superficieNivelada: boolean;
+  vestimentaPadronizada: boolean;
 }
 
 export interface DadosPreExercicio {
   massaCorporal: number;
-  corUrina: number; // escala 1–5
-  sede: number; // escala 0–4
+  corUrina: number;
+  sede: number;
   historicoHidratacao?: string;
   sintomas: string[];
   pesadoCorretamente: boolean;
 
   modalidade?: string;
-  duracaoPrevista?: number; // minutos
-  intensidadePercebida?: number; // escala 0–10
+  duracaoPrevista?: number;
+  intensidadePercebida?: string;
   vestimenta?: string;
   equipamento?: string;
+  checklistPadronizacao?: ChecklistPadronizacao;
+  observacoes?: string;
 }
 
 export interface DadosPosExercicio {
   massaCorporal: number;
-  volumeIngerido: number; // ml
-  volumeUrinario?: number; // ml
-  duracaoExercicio: number; // minutos
+  volumeIngerido: number;
+  volumeUrinario?: number;
+  duracaoExercicio: number;
 
   roupaEncharcada?: boolean;
   trocaVestimenta?: boolean;
   sintomas?: string[];
   toleranciaPlano?: string;
+  observacoes?: string;
 }
 
 export interface Avaliacao {
@@ -55,6 +65,10 @@ export interface Avaliacao {
   ambiente?: DadosAmbiente;
   posExercicio?: DadosPosExercicio;
   resultado?: ResultadoHidratacao;
+  remoteId?: string | null;
+  syncStatus?: "pending" | "synced" | "error";
+  syncError?: string | null;
+  lastSyncAttempt?: string | null;
 }
 
 export type ClassificacaoPerda = "leve" | "moderada" | "alta" | "critica";
@@ -97,7 +111,7 @@ export interface ResultadoHidratacao {
   perdaHidricaAbsoluta: number;
   perdaHidricaAjustada?: number;
   perdaHidricaPercentual: number;
-  balanco: number; // ml — positivo = hiperidratação, negativo = deficit
+  balanco: number;
   reposicaoRecomendada: number;
   recomendacao?: RecomendacaoHidratacao;
   classificacaoPerda: ClassificacaoPerda;
@@ -112,11 +126,81 @@ export interface Equipe {
   esporte: string;
 }
 
+export type TipoPerfilApp = "atleta" | "profissional" | "ambos";
+
+export interface PerfilApp {
+  id: string;
+  nome: string;
+  email?: string | null;
+  tipoPerfil: TipoPerfilApp;
+  codigoAtleta?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface EquipeApp {
+  id: string;
+  nome: string;
+  descricao?: string | null;
+  ownerId: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type StatusVinculoEquipe =
+  | "pendente"
+  | "ativo"
+  | "recusado"
+  | "removido";
+
+export interface EquipeAtletaApp {
+  id: string;
+  equipeId: string;
+  atletaUserId: string;
+  adicionadoPor: string;
+  status: StatusVinculoEquipe;
+  createdAt?: string;
+  acceptedAt?: string | null;
+  consentVersion?: string | null;
+  consentText?: string | null;
+  consentAcceptedAt?: string | null;
+}
+
+export interface AtletaEquipeListItem {
+  id: string;
+  equipeId: string;
+  atletaUserId: string;
+  nomeAtleta?: string;
+  codigoAtleta?: string | null;
+  status: "pendente" | "ativo" | "recusado" | "removido";
+  createdAt?: string;
+  acceptedAt?: string | null;
+  consentVersion?: string | null;
+  consentText?: string | null;
+  consentAcceptedAt?: string | null;
+}
+
+export interface ConviteEquipe {
+  id: string;
+  equipeId: string;
+  nomeEquipe?: string;
+  descricaoEquipe?: string | null;
+  status: "pendente" | "ativo" | "recusado" | "removido";
+  createdAt?: string;
+}
+
+export interface AuditLogParams {
+  action: string;
+  targetType?: string;
+  targetId?: string;
+  metadata?: Record<string, unknown>;
+}
+
 export interface UsuarioLocal {
   id: string;
   nome: string;
   email: string;
   senha: string;
-  perfil: "nutricionista" | "atleta";
+  perfil: "profissional" | "nutricionista" | "atleta";
   criadoEm: string;
 }

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { Platform } from "react-native";
 import {
   obterToken,
   removerToken,
@@ -7,7 +8,7 @@ import {
   decodificarToken,
   Usuario,
 } from "../auth";
-import { authMode, supabase } from "../lib/supabase";
+import { authMode, logAuthDebug, supabase } from "../lib/supabase";
 
 interface AuthContextData {
   usuario: Usuario | null;
@@ -17,26 +18,40 @@ interface AuthContextData {
   logout: () => Promise<void>;
   carregando: boolean;
   loginComSenha: (email: string, senha: string) => Promise<{ erro?: string }>;
+  enviarEmailRecuperacaoSenha: (email: string) => Promise<{ erro?: string }>;
+  atualizarSenha: (novaSenha: string) => Promise<{ erro?: string }>;
   cadastrarComSenha: (params: {
     nome: string;
     email: string;
     senha: string;
-    perfil: "nutricionista" | "atleta";
+    perfil: "profissional" | "atleta";
   }) => Promise<{ erro?: string }>;
 }
 
 const AuthContext = createContext<AuthContextData>({} as AuthContextData);
+
+function normalizarPerfilUsuario(perfil: unknown): Usuario["perfil"] {
+  if (perfil === "profissional" || perfil === "nutricionista") {
+    return "profissional";
+  }
+
+  return "atleta";
+}
+
+function normalizarUsuario(usuario: Usuario): Usuario {
+  return {
+    ...usuario,
+    perfil: normalizarPerfilUsuario(usuario.perfil),
+  };
+}
 
 function mapSupabaseUserToUsuario(user: {
   id: string;
   email?: string;
   user_metadata?: Record<string, unknown>;
 }): Usuario {
-  const perfilMeta = user.user_metadata?.perfil;
-  const perfil =
-    perfilMeta === "atleta" || perfilMeta === "nutricionista"
-      ? perfilMeta
-      : "atleta";
+  const perfilMeta = user.user_metadata?.tipo_perfil ?? user.user_metadata?.perfil;
+  const perfil = normalizarPerfilUsuario(perfilMeta);
 
   const nomeMeta = user.user_metadata?.nome;
   const nome =
@@ -75,6 +90,45 @@ async function registrarConsentimentoSeNecessario(userId: string) {
   }
 }
 
+function obterRedirectRecuperacaoSenha() {
+  // Configure no Supabase Dashboard em Authentication > URL Configuration > Redirect URLs:
+  // http://localhost:8081/**, deltah://redefinir-senha e futuramente a URL de produção.
+  if (
+    Platform.OS === "web" &&
+    typeof window !== "undefined" &&
+    window.location?.origin &&
+    window.location.origin !== "null"
+  ) {
+    return `${window.location.origin}/redefinir-senha`;
+  }
+
+  return "deltah://redefinir-senha";
+}
+
+function mensagemErroAtualizacaoSenha(mensagem?: string) {
+  const mensagemNormalizada = mensagem?.toLowerCase() ?? "";
+
+  if (
+    mensagemNormalizada.includes("session") ||
+    mensagemNormalizada.includes("jwt") ||
+    mensagemNormalizada.includes("token") ||
+    mensagemNormalizada.includes("expired") ||
+    mensagemNormalizada.includes("invalid")
+  ) {
+    return "Link de recuperação expirado ou inválido. Solicite um novo link.";
+  }
+
+  if (
+    mensagemNormalizada.includes("password") ||
+    mensagemNormalizada.includes("senha") ||
+    mensagemNormalizada.includes("weak")
+  ) {
+    return "A nova senha não atende aos requisitos de segurança. Tente uma senha mais forte.";
+  }
+
+  return "Não foi possível atualizar a senha. Solicite um novo link e tente novamente.";
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -86,36 +140,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     async function verificarSessao() {
       if (authMode === "supabase" && supabase) {
-        const { data, error } = await supabase.auth.getSession();
+        try {
+          const { data, error } = await supabase.auth.getSession();
 
-        if (!ativo) return;
+          if (!ativo) return;
 
-        if (!error && data.session?.user) {
-          const user = data.session.user;
-          setUsuario(mapSupabaseUserToUsuario(user));
-          setToken(data.session.access_token ?? null);
+          if (error) {
+            logAuthDebug("Falha ao recuperar sessão inicial.", error);
+          }
 
-          await registrarConsentimentoSeNecessario(user.id);
+          if (!error && data.session?.user) {
+            const user = data.session.user;
+            setUsuario(mapSupabaseUserToUsuario(user));
+            setToken(data.session.access_token ?? null);
+
+            await registrarConsentimentoSeNecessario(user.id);
+          }
+
+          const { data: listener } = supabase.auth.onAuthStateChange(
+            (event, session) => {
+              if (!ativo) return;
+
+              if (event === "PASSWORD_RECOVERY") {
+                logAuthDebug("Sessão de recuperação de senha detectada.");
+              }
+
+              if (session?.user) {
+                setUsuario(mapSupabaseUserToUsuario(session.user));
+                setToken(session.access_token ?? null);
+
+                setTimeout(() => {
+                  registrarConsentimentoSeNecessario(session.user.id).catch(
+                    (error) =>
+                      logAuthDebug("Falha ao registrar consentimento.", error),
+                  );
+                }, 0);
+              } else {
+                setUsuario(null);
+                setToken(null);
+              }
+            },
+          );
+
+          unsubscribe = () => listener.subscription.unsubscribe();
+        } catch (error) {
+          if (ativo) {
+            logAuthDebug("Exceção ao preparar sessão Supabase.", error);
+          }
+        } finally {
+          if (ativo) {
+            setCarregando(false);
+          }
         }
 
-        const { data: listener } = supabase.auth.onAuthStateChange(
-          async (_event, session) => {
-            if (!ativo) return;
-
-            if (session?.user) {
-              setUsuario(mapSupabaseUserToUsuario(session.user));
-              setToken(session.access_token ?? null);
-
-              await registrarConsentimentoSeNecessario(session.user.id);
-            } else {
-              setUsuario(null);
-              setToken(null);
-            }
-          },
-        );
-
-        unsubscribe = () => listener.subscription.unsubscribe();
-        setCarregando(false);
         return;
       }
 
@@ -127,7 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const payload = decodificarToken(tokenSalvo);
         if (payload) {
           setToken(tokenSalvo);
-          setUsuario(payload.usuario);
+          setUsuario(normalizarUsuario(payload.usuario));
         }
       }
 
@@ -147,7 +224,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const payload = decodificarToken(novoToken);
     if (payload) {
       setToken(novoToken);
-      setUsuario(payload.usuario);
+      setUsuario(normalizarUsuario(payload.usuario));
     }
   }
 
@@ -177,7 +254,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     nome: string;
     email: string;
     senha: string;
-    perfil: "nutricionista" | "atleta";
+    perfil: "profissional" | "atleta";
   }) {
     if (authMode !== "supabase" || !supabase) {
       return { erro: "Auth Supabase não configurado." };
@@ -190,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         data: {
           nome: params.nome.trim(),
           perfil: params.perfil,
+          tipo_perfil: params.perfil,
         },
       },
     });
@@ -208,9 +286,71 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return {};
   }
 
+  async function enviarEmailRecuperacaoSenha(email: string) {
+    if (authMode !== "supabase" || !supabase) {
+      return { erro: "Auth Supabase não configurado." };
+    }
+
+    const emailNormalizado = email.trim().toLowerCase();
+
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        emailNormalizado,
+        {
+          redirectTo: obterRedirectRecuperacaoSenha(),
+        },
+      );
+
+      if (error) {
+        logAuthDebug("Falha ao enviar e-mail de recuperação.", error);
+        return {
+          erro:
+            "Não foi possível enviar o link de recuperação agora. Tente novamente em alguns instantes.",
+        };
+      }
+
+      return {};
+    } catch (error) {
+      logAuthDebug("Exceção ao enviar e-mail de recuperação.", error);
+      return {
+        erro:
+          "Não foi possível enviar o link de recuperação agora. Tente novamente em alguns instantes.",
+      };
+    }
+  }
+
+  async function atualizarSenha(novaSenha: string) {
+    if (authMode !== "supabase" || !supabase) {
+      return { erro: "Auth Supabase não configurado." };
+    }
+
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: novaSenha,
+      });
+
+      if (error) {
+        logAuthDebug("Erro ao atualizar senha.", error);
+        return { erro: mensagemErroAtualizacaoSenha(error.message) };
+      }
+
+      return {};
+    } catch (error) {
+      logAuthDebug("Exceção ao atualizar senha.", error);
+      return {
+        erro:
+          "Não foi possível atualizar a senha. Solicite um novo link e tente novamente.",
+      };
+    }
+  }
+
   async function logout() {
     if (authMode === "supabase" && supabase) {
-      await supabase.auth.signOut();
+      try {
+        await supabase.auth.signOut();
+      } catch (error) {
+        logAuthDebug("Falha ao encerrar sessão Supabase.", error);
+      }
     }
 
     await removerToken();
@@ -228,6 +368,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         carregando,
         loginComSenha,
+        enviarEmailRecuperacaoSenha,
+        atualizarSenha,
         cadastrarComSenha,
       }}
     >

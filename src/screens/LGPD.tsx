@@ -8,8 +8,11 @@ import {
   ScrollView,
   TouchableOpacity,
   Linking,
+  Platform,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { colors, fontSize, radius, spacing } from "../theme";
+import { mostrarMensagemWebOuMobile } from "../utils/feedback";
 
 export default function TelaLGPD() {
   const navigation = useNavigation<any>();
@@ -19,8 +22,12 @@ export default function TelaLGPD() {
     const mailto = "mailto:privacidade@deltah.app?subject=Solicitação LGPD - DeltaH";
     try {
       await Linking.openURL(mailto);
-    } catch {
-      // fallback silencioso
+    } catch (e) {
+      console.error("[LGPD] abrirEmailContato", e);
+      mostrarMensagemWebOuMobile(
+        "Contato LGPD",
+        "Não foi possível abrir o e-mail automaticamente. Escreva para privacidade@deltah.app.",
+      );
     }
   }
 
@@ -32,7 +39,7 @@ export default function TelaLGPD() {
         <ScrollView
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, 20) + 80 },
+            { paddingBottom: Math.max(insets.bottom, 20) + 24 },
           ]}
           showsVerticalScrollIndicator={false}
         >
@@ -69,17 +76,25 @@ export default function TelaLGPD() {
             {"\n"}privacidade@deltah.app
           </Text>
 
-          <TouchableOpacity style={styles.btnContato} onPress={abrirEmailContato}>
+          <TouchableOpacity
+            style={styles.btnContato}
+            onPress={abrirEmailContato}
+            activeOpacity={0.86}
+          >
+            <Ionicons name="mail-outline" size={19} color={colors.white} />
             <Text style={styles.btnContatoText}>Entrar em contato sobre LGPD</Text>
           </TouchableOpacity>
-        </ScrollView>
 
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={[styles.setaVoltar, { bottom: Math.max(insets.bottom, 12) }]}
-        >
-          <Ionicons name="arrow-back-circle" size={46} color="#8B0000" />
-        </TouchableOpacity>
+          <View style={styles.voltarContainer}>
+            <TouchableOpacity
+              onPress={() => navigation.goBack()}
+              style={styles.botaoVoltar}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="arrow-back" size={24} color={colors.white} />
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       </View>
     </SafeAreaView>
   );
@@ -92,6 +107,9 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
+    width: "100%",
+    maxWidth: Platform.OS === "web" ? 760 : 560,
+    alignSelf: "center",
     paddingHorizontal: 20,
     paddingTop: 8,
   },
@@ -114,20 +132,32 @@ const styles = StyleSheet.create({
     color: "#222",
   },
   btnContato: {
-    marginTop: 18,
-    backgroundColor: "#8B0000",
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    marginTop: spacing.sm,
   },
   btnContatoText: {
-    color: "#fff",
-    fontWeight: "700",
-    fontSize: 15,
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: "800",
   },
-  setaVoltar: {
-    position: "absolute",
-    alignSelf: "center",
+  voltarContainer: {
+    alignItems: "center",
+    marginTop: spacing.lg,
+    marginBottom: spacing.lg,
+  },
+  botaoVoltar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

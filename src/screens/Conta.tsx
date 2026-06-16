@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
   Platform,
   Share,
 } from "react-native";
@@ -16,6 +15,43 @@ import { useAuth } from "../context/AuthContext";
 import { colors, fontSize, radius, spacing } from "../theme";
 import { listarAvaliacoesPorAtleta } from "../database";
 import { supabase } from "../lib/supabase";
+import {
+  confirmarAcaoWebOuMobile,
+  mostrarMensagemWebOuMobile,
+} from "../utils/feedback";
+
+function labelPerfil(perfil?: string) {
+  if (perfil === "profissional" || perfil === "nutricionista") {
+    return "Profissional";
+  }
+
+  return "Atleta";
+}
+
+function baixarJsonWeb(conteudo: string, nomeArquivo: string) {
+  if (
+    Platform.OS !== "web" ||
+    typeof document === "undefined" ||
+    typeof URL === "undefined"
+  ) {
+    return false;
+  }
+
+  const blob = new Blob([conteudo], { type: "application/json;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = nomeArquivo;
+  link.style.display = "none";
+
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+
+  URL.revokeObjectURL(url);
+  return true;
+}
 
 export default function Conta() {
   const insets = useSafeAreaInsets();
@@ -28,11 +64,23 @@ export default function Conta() {
     [usuario?.nome],
   );
 
+  async function handleLogout() {
+    try {
+      await logout();
+    } catch (e) {
+      console.error("[Conta] logout", e);
+      mostrarMensagemWebOuMobile(
+        "Erro ao sair",
+        "Não foi possível sair da conta agora. Tente novamente.",
+      );
+    }
+  }
+
   async function exportarMeusDados() {
     if (!usuario) return;
 
     try {
-      const avaliacoes = listarAvaliacoesPorAtleta(usuario.id);
+      const avaliacoes = await listarAvaliacoesPorAtleta(usuario.id);
 
       const payload = {
         usuario: {
@@ -46,72 +94,63 @@ export default function Conta() {
       };
 
       const conteudo = JSON.stringify(payload, null, 2);
+      const nomeArquivo = "meus_dados_deltah.json";
+
+      if (Platform.OS === "web") {
+        if (!baixarJsonWeb(conteudo, nomeArquivo)) {
+          throw new Error("Exportação indisponível neste navegador.");
+        }
+
+        mostrarMensagemWebOuMobile(
+          "Dados exportados",
+          "Arquivo meus_dados_deltah.json gerado com sucesso.",
+        );
+        return;
+      }
 
       await Share.share({
-        title: "meus_dados_deltah.json",
+        title: nomeArquivo,
         message:
           Platform.OS === "ios"
             ? conteudo
-            : `meus_dados_deltah.json\n\n${conteudo}`,
+            : `${nomeArquivo}\n\n${conteudo}`,
       });
     } catch (e) {
       console.error("[LGPD] Falha ao exportar dados:", e);
-      Alert.alert("Erro", "Não foi possível exportar seus dados agora.");
+      mostrarMensagemWebOuMobile(
+        "Erro",
+        "Não foi possível exportar seus dados agora.",
+      );
     }
   }
 
   function confirmarExclusaoConta() {
     if (processando) return;
 
-    if (Platform.OS === "web") {
-      const ok1 = window.confirm(
+    confirmarAcaoWebOuMobile({
+      titulo: "Excluir conta",
+      mensagem:
         "Essa ação é irreversível. Deseja realmente excluir sua conta e seus dados?",
-      );
-
-      if (!ok1) return;
-
-      const ok2 = window.confirm(
-        "Confirmação final: todos os dados serão removidos permanentemente. Continuar?",
-      );
-
-      if (!ok2) return;
-
-      excluirConta();
-      return;
-    }
-
-    Alert.alert(
-      "Excluir conta",
-      "Essa ação é irreversível. Deseja realmente excluir sua conta e seus dados?",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Excluir",
-          style: "destructive",
-          onPress: confirmarExclusaoFinal,
-        },
-      ],
-    );
+      textoConfirmar: "Excluir",
+      estiloConfirmar: "destructive",
+      onConfirmar: confirmarExclusaoFinal,
+    });
   }
 
   function confirmarExclusaoFinal() {
-    Alert.alert(
-      "Confirmação final",
-      "Tem certeza absoluta? Todos os dados relacionados à conta serão removidos.",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Sim, excluir tudo",
-          style: "destructive",
-          onPress: excluirConta,
-        },
-      ],
-    );
+    confirmarAcaoWebOuMobile({
+      titulo: "Confirmação final",
+      mensagem:
+        "Tem certeza absoluta? Todos os dados relacionados à conta serão removidos.",
+      textoConfirmar: "Sim, excluir tudo",
+      estiloConfirmar: "destructive",
+      onConfirmar: excluirConta,
+    });
   }
 
   async function excluirConta() {
     if (!usuario) {
-      Alert.alert("Erro", "Usuário não autenticado.");
+      mostrarMensagemWebOuMobile("Erro", "Usuário não autenticado.");
       return;
     }
 
@@ -160,7 +199,7 @@ export default function Conta() {
 
       await logout();
 
-      Alert.alert(
+      mostrarMensagemWebOuMobile(
         "Conta removida",
         "Sua conta e seus dados foram excluídos com sucesso.",
       );
@@ -172,7 +211,7 @@ export default function Conta() {
     } catch (e) {
       console.error("[LGPD] erro exclusão de conta:", e);
 
-      Alert.alert(
+      mostrarMensagemWebOuMobile(
         "Erro ao excluir conta",
         e instanceof Error
           ? e.message
@@ -188,10 +227,11 @@ export default function Conta() {
       <Header titulo="DeltaH" />
 
       <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingBottom: Math.max(insets.bottom, 16) + 90,
-        }}
+        style={s.scrollView}
+        contentContainerStyle={[
+          s.scroll,
+          { paddingBottom: Math.max(insets.bottom, 16) + 90 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={s.content}>
@@ -204,17 +244,23 @@ export default function Conta() {
             <Text style={s.email}>{usuario?.email}</Text>
 
             <View style={s.badge}>
-              <Text style={s.badgeText}>{usuario?.perfil}</Text>
+              <Text style={s.badgeText}>{labelPerfil(usuario?.perfil)}</Text>
             </View>
           </View>
 
           <View style={s.menu}>
-            <TouchableOpacity style={s.menuItem}>
+            <TouchableOpacity
+              style={s.menuItem}
+              onPress={() => navigation.navigate("AtletasEquipes")}
+            >
               <Text style={s.menuItemText}>Atletas e Equipes</Text>
               <Text style={s.menuArrow}>&gt;</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={s.menuItem}>
+            <TouchableOpacity
+              style={s.menuItem}
+              onPress={() => navigation.navigate("Relatorios")}
+            >
               <Text style={s.menuItemText}>Relatórios</Text>
               <Text style={s.menuArrow}>&gt;</Text>
             </TouchableOpacity>
@@ -227,7 +273,10 @@ export default function Conta() {
               <Text style={s.menuArrow}>&gt;</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={s.menuItem}>
+            <TouchableOpacity
+              style={[s.menuItem, s.menuItemLast]}
+              onPress={() => navigation.navigate("PerguntasFrequentes")}
+            >
               <Text style={s.menuItemText}>Perguntas frequentes</Text>
               <Text style={s.menuArrow}>&gt;</Text>
             </TouchableOpacity>
@@ -254,7 +303,13 @@ export default function Conta() {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={s.btnLogout} onPress={logout}>
+          <TouchableOpacity
+            style={s.btnLogout}
+            onPress={() => {
+              void handleLogout();
+            }}
+            activeOpacity={0.85}
+          >
             <Text style={s.btnLogoutText}>Sair</Text>
           </TouchableOpacity>
         </View>
@@ -268,9 +323,17 @@ const s = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  content: {
+  scrollView: {
+    flex: 1,
+  },
+  scroll: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
+  },
+  content: {
+    width: "100%",
+    maxWidth: Platform.OS === "web" ? 760 : 560,
+    alignSelf: "center",
   },
   card: {
     backgroundColor: colors.white,
@@ -305,7 +368,7 @@ const s = StyleSheet.create({
   },
   email: {
     fontSize: fontSize.sm,
-    color: colors.textMuted,
+    color: "#666",
     marginBottom: spacing.sm,
   },
   badge: {
@@ -318,7 +381,6 @@ const s = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.primary,
     fontWeight: "700",
-    textTransform: "capitalize",
   },
   menu: {
     backgroundColor: colors.white,
@@ -338,13 +400,16 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
+  menuItemLast: {
+    borderBottomWidth: 0,
+  },
   menuItemText: {
     fontSize: fontSize.md,
     color: colors.text,
   },
   menuArrow: {
     fontSize: fontSize.md,
-    color: colors.textMuted,
+    color: "#999",
   },
   privacidadeBox: {
     backgroundColor: colors.white,

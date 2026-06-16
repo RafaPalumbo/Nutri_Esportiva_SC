@@ -30,8 +30,8 @@ export default function Cadastro({ navigation }: Props) {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [confirmarSenha, setConfirmarSenha] = useState("");
-  const [perfil, setPerfil] = useState<"nutricionista" | "atleta">(
-    "nutricionista",
+  const [perfil, setPerfil] = useState<"profissional" | "atleta">(
+    "profissional",
   );
   const [aceitouLgpd, setAceitouLgpd] = useState(false);
   const [carregando, setCarregando] = useState(false);
@@ -164,17 +164,17 @@ export default function Cadastro({ navigation }: Props) {
             <TouchableOpacity
               style={[
                 s.perfilBtn,
-                perfil === "nutricionista" && s.perfilBtnActive,
+                perfil === "profissional" && s.perfilBtnActive,
               ]}
-              onPress={() => setPerfil("nutricionista")}
+              onPress={() => setPerfil("profissional")}
             >
               <Text
                 style={[
                   s.perfilBtnText,
-                  perfil === "nutricionista" && s.perfilBtnTextActive,
+                  perfil === "profissional" && s.perfilBtnTextActive,
                 ]}
               >
-                Nutricionista
+                Profissional
               </Text>
             </TouchableOpacity>
 

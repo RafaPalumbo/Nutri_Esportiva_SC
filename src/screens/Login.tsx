@@ -71,7 +71,7 @@ export default function Login({ navigation, route }: Props) {
           id: "1",
           nome: "Rafael",
           email: "admin@deltah.com",
-          perfil: "nutricionista" as const,
+          perfil: "profissional" as const,
         };
       } else {
         const usuarioLocal = autenticarUsuarioLocal(email, senha);
@@ -148,6 +148,13 @@ export default function Login({ navigation, route }: Props) {
           returnKeyType="send"
           onSubmitEditing={handleLogin}
         />
+
+        <TouchableOpacity
+          style={s.btnEsqueciSenha}
+          onPress={() => navigation.navigate("RecuperarSenha")}
+        >
+          <Text style={s.btnEsqueciSenhaText}>Esqueci minha senha</Text>
+        </TouchableOpacity>
 
         {erro ? <Text style={s.erro}>{erro}</Text> : null}
 
@@ -273,6 +280,15 @@ const s = StyleSheet.create({
     color: colors.white,
     fontWeight: "700",
     fontSize: fontSize.md,
+  },
+  btnEsqueciSenha: {
+    alignSelf: "flex-end",
+    marginBottom: spacing.sm,
+  },
+  btnEsqueciSenhaText: {
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    fontWeight: "700",
   },
   btnCadastro: {
     marginTop: spacing.md,
